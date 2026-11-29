@@ -1,0 +1,16 @@
+// 合并进 .vscode/tasks.json 的 tasks 数组；launch.json 的 preLaunchTask 指向构建任务。
+{
+    "label": "firmware:build:debug", // 按项目构建体系替换 command
+    "type": "shell",
+    "command": "make -f gcc/Makefile",
+    "options": { "cwd": "${workspaceFolder}" },
+    "problemMatcher": []
+  },
+  {
+    "label": "firmware:flash:jlink:debug",
+    "type": "shell",
+    "command": "${workspaceFolder}/scripts/flash_jlink.sh",
+    "args": ["debug"],
+    "options": { "cwd": "${workspaceFolder}" },
+    "problemMatcher": []
+  }

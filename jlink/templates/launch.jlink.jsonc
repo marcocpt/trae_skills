@@ -1,0 +1,31 @@
+// 合并进 .vscode/launch.json 的 configurations 数组。依赖 cortex-debug 扩展（marus25.cortex-debug）。
+// serverpath 指向包装脚本，探针选择与烧录脚本同源（scripts/jlink/jlink.local.env / $JLINK_SN）。
+{
+    "name": "Firmware: J-Link Debug ({{DEVICE}})",
+    "type": "cortex-debug",
+    "request": "launch",
+    "cwd": "${workspaceFolder}",
+    "executable": "${workspaceFolder}/{{ELF_PATH}}",
+    "servertype": "jlink",
+    "serverpath": "${workspaceFolder}/scripts/jlink/jlink_gdb_server.sh",
+    "device": "{{DEVICE}}",
+    "interface": "swd",
+    "speed": {{SPEED}},
+    "preLaunchTask": "firmware:build:debug", // 指向项目实际的构建任务
+    "runToEntryPoint": "main",
+    "svdFile": "${workspaceFolder}/{{SVD_PATH}}" // 没有 SVD 就删掉本行
+  },
+  {
+    // 只附加不重烧，用于运行态调试
+    "name": "Firmware: J-Link Attach ({{DEVICE}})",
+    "type": "cortex-debug",
+    "request": "attach",
+    "cwd": "${workspaceFolder}",
+    "executable": "${workspaceFolder}/{{ELF_PATH}}",
+    "servertype": "jlink",
+    "serverpath": "${workspaceFolder}/scripts/jlink/jlink_gdb_server.sh",
+    "device": "{{DEVICE}}",
+    "interface": "swd",
+    "speed": {{SPEED}},
+    "svdFile": "${workspaceFolder}/{{SVD_PATH}}"
+  }
