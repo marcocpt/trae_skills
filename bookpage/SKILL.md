@@ -84,7 +84,7 @@ sh "$PDF_SKILL/scripts/run.sh" book.pdf /tmp/pages -f png --dpi 130 -q
 
 **两条路共同的内容要求**
 
-- 只要中文（或中英对照），除非用户明确要双语，不要输出英文原文段落
+- 默认中文；做双语时英文逐段保留。**纯中文精读页必须在页首声明“不是逐句译文”**，不能把编者重述伪装成译文
 - 公式：`式(3.x)：<公式> —— 这行在说什么`，讲清符号、为什么这么定义、物理意义
 - 术语：`中文名 | English term | 一句话解释` —— **English 必须有**，解释按高中生能懂的标准写
 - 难点：卡在哪、为什么卡、一句话点拨
@@ -100,11 +100,20 @@ sips -c <高> <宽> --cropOffset <Y> <X> in.png --out out.png   # 顺序是 Y �
 
 每张裁完**必须目视确认**：坐标轴标签有没有被切、有没有混入上一张图的图注。通常要改 2–3 次才干净。
 
+**交付前压缩插图**：书里的图基本是黑白线稿，转灰度 + 32 色自适应调色板 PNG 通常能减 70%，肉眼几乎看不出差别。不要用 JPEG（线稿会出彩边）。
+
+```python
+from PIL import Image
+im = Image.open(src).convert("L")
+im.convert("P", palette=Image.ADAPTIVE, colors=32).save(src, "PNG", optimize=True)
+```
+
 ### 5. 装配
 
 用 `scripts/build_template.py` 做骨架：CSS/JS 是常量，内容是一个 `SECTIONS` 列表，插图 base64 内嵌，输出单文件 HTML。
 
 - 多章风格要一致时，用正则从上一章的构建脚本里抠 `CSS = """..."""` 复用，不要重写
+- **字号必须全部跟着 `--fs` 缩放**：Aa 按钮只改 `--fs`，所以所有 `font-size` 都写成 `calc(var(--fs)*<比例>)`，不要留固定 `px`。否则放大时只有正文变大，图注、注、编者卡、表格、目录、朗读条纹丝不动
 - 术语在正文里用 `[[key|显示文字]]` 标记，渲染时替换成 `<button class="term" data-k>`
 - **模板不要用 `%` 格式化**：正文里的 `98%` 会让 Python 抛 `ValueError: unsupported format character`。用 `{{TOKEN}}` + `.replace()`
 
@@ -120,6 +129,7 @@ sips -c <高> <宽> --cropOffset <Y> <X> in.png --out out.png   # 顺序是 Y �
 
 硬要求：
 - 英文必须**逐段逐字**转录，不合并、不省略；中文是**忠实译文**，不是改写或浓缩
+- 纯中文页允许不做双语，但页首要写明“本页为中文精读，不是逐句译文”，编者解读仍要进青色卡片，或明确声明全页为编者重述
 - 编者加的东西（图解、场景表、类比、结论）**一律进青色卡片**，绝不混进译文段落
 - 页脚注明哪些是编者添加
 - 图例本身要有样式（`.legend` / `.sw`），别只写 HTML 忘了 CSS —— 会渲染成一堆纯文字
@@ -128,11 +138,12 @@ sips -c <高> <宽> --cropOffset <Y> <X> in.png --out out.png   # 顺序是 Y �
 
 页首那份内嵌目录，滚到第 30 屏就够不着了。所以每页都配一个右下角 `☰ 目录` 按钮 + 底部抽屉，模板已内置：
 
-- 按钮固定在 `right:12px; bottom:calc(68px + env(safe-area-inset-bottom))`——**必须高于朗读条**（朗读条约占底部 50px），否则两者叠在一起
+- 按钮固定在 `right:14px; bottom:calc(74px + env(safe-area-inset-bottom))`——**必须高于朗读条**（朗读条约占底部 55px），否则两者叠在一起
+- `body` 同时留 `padding-bottom:calc(76px + env(safe-area-inset-bottom))`，否则滚到底时最后一行会被朗读条盖住
 - 抽屉 `.tocpanel` 用 `transform:translateY(102%)` → `.on` 滑入；遮罩 `.tocmask`；`z-index` 84/82 要高于术语弹层（70/80）
 - 条目由 SECTIONS 的 `num`/`cn` 生成，`data-sec` 与 section 的 `id` 一一对应；点条目关抽屉并原生锚点跳转
 - 滚动时按 `scrollY+140` 找当前节并高亮。**页面在顶部时没有任何 section 满足条件，要兜底到第一节**，否则打开抽屉一片空白没有高亮
-- 加 `section.sec{scroll-margin-top:58px}`，否则跳过去标题被吸顶栏盖住
+- 加 `section.sec,h3.sub,h4.sub2{scroll-margin-top:80px}`。Aa 放大后 header 会从 58px 长到 73px，用 58px 会导致跳转后标题被盖住
 - 抽屉打开时用 `panel.scrollTop = a.offsetTop - panel.clientHeight/2` 把当前条滚到中间；**不要用 `scrollIntoView`**，它会连整页一起滚
 
 ### 6. 高中生读者复核（必做）
@@ -174,6 +185,8 @@ python3 scripts/add_tts.py --force page.html
 
 幂等：已有 `<!--TTS-->` 标记就整段替换。基于 Web Speech API，按句切分逐句 speak。
 
+**构建会覆盖 HTML，`add_tts.py` 必须在每次 `build.py` 之后重跑**，否则朗读条消失。注入目标选择器是 `p.zh`，中文段落必须是 `<p class="zh">`，用 `<div>` 注入后朗读条会存在但没有可读段落。朗读条字号也跟随 `--fs`，页面必须定义 `--fs`（模板默认 17px），否则字号回退到继承值、不随 Aa 放大。
+
 - **必须用户点击才启动**（iOS 不允许自动播放）
 - 控制条：朗读/暂停、上一段、段数、下一段、语速 0.75→3×、停止
 - 读到哪段，那段加高亮并自动滚到屏幕中间
@@ -181,8 +194,29 @@ python3 scripts/add_tts.py --force page.html
 ### 8. 验证
 
 - **Chrome 在 macOS 上最小窗口宽 500px**。`--window-size=375` 会被裁切，看起来像页面溢出，其实不是。要验窄屏就用 500
-- 量真实溢出：注入脚本读 `document.documentElement.scrollWidth`
+- 量真实溢出：注入脚本读 `document.documentElement.scrollWidth`。要看 **375 宽**的真实布局，用一个 375px 宽的 iframe 包住页面，再读 iframe 内的 `scrollWidth/clientWidth`：
+
+```html
+<iframe id="f" src="page.html" style="width:375px;height:900px;border:0"></iframe>
+<script>
+var f=document.getElementById('f');
+f.addEventListener('load',function(){setTimeout(function(){
+  var d=f.contentDocument.documentElement;
+  document.title=d.scrollWidth-d.clientWidth;   // 0 = 无横向溢出
+},1500);});
+</script>
+```
+
 - 全页截图后按坐标裁段看：`sips -c <段高> 500 --cropOffset <Y> 0 full.png`
+- 结构自检（build + TTS 之后跑一遍，任何一条不过都不算完成）：
+  - 所有 `data-k` 都能在 `TERMS` 里找到
+  - 所有 `data-sec` / `href="#..."` 都能对应到 `section[id]`、`h3.sub[id]` 或 `h4.sub2[id]`（**别只查 section**）
+  - 双语页 `class="en"` 与 `class="zh"` 段数相等
+  - 所有 `<img>` 都是 `data:image/` 且 `naturalWidth > 0`，数量与图号对得上
+  - `<!--TTS-->` 存在，且 `#ttsBox` 能取到
+  - 页首有 `.legend`，有若干 `.ed`（编者说明）
+  - 375 宽下 `.figrow` 的计算样式是 `flex-direction:column`
+  - 点 Aa 到最大，抽查正文、图注、注、编者卡、表格、目录、朗读条的计算字号都变大，且 375 宽仍无横向溢出
 - 三件事必查：术语弹层能弹、表格数字对齐、插图文字看得清
 - 悬浮目录：点开能弹、条目能跳、当前节有高亮、按钮不压朗读条
 - 读者复核：高中生子代理提出的卡点已逐条裁决，没有未处理项
@@ -212,8 +246,15 @@ python3 scripts/add_tts.py --force page.html
 | 插图缺坐标轴标签 | 裁剪范围太小 | 扩 10–20px 重裁，再目视确认 |
 | 朗读没声音 | 未点击 / 系统无中文语音包 | 必须点击启动；检查系统中文语音 |
 | 术语点了没反应 | `data-k` 与 TERMS 的 key 不一致 | 构建时校验：所有 `[[key]]` 都在 TERMS 里 |
-| 目录按钮压住朗读条 | FAB 的 `bottom` 太小 | 用 `calc(68px + env(safe-area-inset-bottom))`，高于朗读条 |
+| 目录按钮压住朗读条 | FAB 的 `bottom` 太小 | 用 `calc(74px + env(safe-area-inset-bottom))`，高于朗读条 |
+| 页面最后一行被朗读条盖住 | `body` 底部留白只有 48px | 改成 `padding-bottom:calc(76px + env(safe-area-inset-bottom))` |
 | 打开目录没有高亮 | 页面在顶部，没有 section 满足 `offsetTop <= scrollY+140` | `mark()` 里兜底到第一节 |
+| 并排图在手机上糊成一片 | `.figrow` 没做窄屏堆叠 | `@media (max-width:560px){.figrow{flex-direction:column}}` |
+| 图注里的加粗词单独成行 | `figcaption b{display:block}` 误伤了嵌套 `<b>` | 改成 `figcaption>b{display:block}` |
+| 目录锚点检查报“缺失” | 只统计了 `<section id>` | 锚点也可能落在 `h3.sub[id]` / `h4.sub2[id]` 上 |
+| 重建后朗读条消失 | build 覆盖了 HTML | 每次 `build.py` 后重跑 `add_tts.py --force` |
+| 点 Aa 只有正文变大 | 图注/注/表格/目录还是固定 `px` | 所有 `font-size` 改 `calc(var(--fs)*比例)`，朗读条 CSS 也要改 |
+| 单页 3MB、手机加载慢 | 插图全是真彩/带 alpha 的 PNG | 转灰度 32 色 PNG 重嵌，通常能减 70% |
 | 高中生复核只说"都很好" | 提示词没要求逐节提问和复述 | 每节必须给卡点或复述主旨 |
 | 复核问题照单全改 | 没有逐条裁决 | 真卡点才改；原文难点保留并补背景 |
 

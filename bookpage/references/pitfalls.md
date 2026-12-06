@@ -154,13 +154,13 @@ sips -c 600 500 --cropOffset 2520 0 full.png --out part.png
 内嵌目录滚到第 30 屏就够不着了，所以每页都带一个右下角 `☰ 目录` 按钮 + 底部抽屉。三处容易出错：
 
 **① 按钮压住朗读条。** 朗读条固定占底部约 50px（含 safe-area），FAB 的 `bottom` 小于它就会叠在一起。
-用 `bottom:calc(68px + env(safe-area-inset-bottom))`，并让 FAB 比朗读条 `z-index` 低（66 vs 65 附近），保证朗读条在上。
+用 `bottom:calc(74px + env(safe-area-inset-bottom))`，并让 FAB 比朗读条 `z-index` 低（66 vs 65 附近），保证朗读条在上。另外给 `body` 留 `padding-bottom:76px`，否则滚到底时最后一行被朗读条盖住。
 
 **② 打开抽屉没有高亮。** 高亮逻辑是「找 `offsetTop <= scrollY+140` 的最后一个 section」，页面停在顶部时
 没有任何 section 满足，`found` 为空直接 return，看起来像坏了。**兜底到第一节**再往下走。
 
 **③ 跳转后标题被吸顶栏盖住。** `header` 是 `position:sticky`，锚点跳到 section 顶部时标题正好藏在它下面。
-加 `section.sec{scroll-margin-top:58px}`（比 header 高度多一点）。
+加 `section.sec{scroll-margin-top:80px}`。header 高度在 Aa 放大后会从 58px 长到 73px，用 58px 会盖住标题。
 
 另外：抽屉里把当前条滚到中间，用 `panel.scrollTop = a.offsetTop - panel.clientHeight/2`。
 `a.scrollIntoView()` 会把整个 document 一起滚，抽屉反而跳到别处。
@@ -185,3 +185,49 @@ sips -c 600 500 --cropOffset 2520 0 full.png --out part.png
 | 子代理自己误读 | 不改事实，必要时把句子改得更防误读 |
 
 改完再跑一轮。**不要为了让学生满意而删掉原文的难点，或把公式简化成错的。** 复核的目标是补解释，不是降难度。
+
+## 19. 并排图在手机上糊成一片
+
+`.figrow` 里两张图各占一半，375px 屏上每张只剩约 160px。史密斯圆图、方向图这类细线图直接看不清。
+
+**修法**：加一条窄屏堆叠，不要只在桌面看：
+
+```css
+@media (max-width:560px){.figrow{flex-direction:column;gap:2px}}
+```
+
+验收时读计算样式：`getComputedStyle(document.querySelector('.figrow')).flexDirection` 应为 `column`。
+
+## 20. 图注里的加粗词被拆成单独一行
+
+`figcaption b{display:block}` 会命中图注里所有 `<b>`，包括正文中用来强调的嵌套 `<b>`。结果一句话被拆成三段，像排版事故。
+
+**修法**：只让直接子级的标题块级化：
+
+```css
+figcaption>b{display:block;...}
+```
+
+## 21. 目录锚点“缺失”可能只是查漏了
+
+只统计 `<section id>` 会误报：有些小节标题是 `h3.sub[id]` / `h4.sub2[id]`，目录锚点指向它们。校验时必须一起收集：
+
+```js
+section[id], h3.sub[id], h4.sub2[id]
+```
+
+## 22. 纯中文页不能伪装成译文
+
+做过一版纯中文改写，页脚仍写“原文：……”，读者会以为正文是逐句翻译。**纯中文精读页要在页首明确写“本页为中文精读，不是逐句译文”**，并说明哪些内容是编者添加；否则就是可信度问题。
+
+## 23. 点 Aa 只有正文变大，注释/图注/表格不动
+
+Aa 按钮的实现是改 `--fs`，但 CSS 里图注 12px、注 13px、表格 12px、目录 13.5px、朗读条 12px 全是固定值。结果正文放大了，其他地方纹丝不动，看起来像“放大功能坏了”。
+
+**修法**：全部改成以 `--fs` 为基准的比例值，例如 `font-size:calc(var(--fs)*0.7059)`（= 原来的 12px / 17px）。注意三处都要改：
+
+- 页面主 CSS
+- 朗读条 CSS（`add_tts.py` 里的 `.tts` 样式）
+- 构建模板 CSS
+
+改完点三次 Aa（17→20），抽查 `p.zh`、`figcaption`、`.nb`、`.ed`、`.toc a`、`.tts .main` 的计算字号都应变大，同时 375 宽仍无横向溢出。

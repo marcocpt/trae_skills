@@ -13,23 +13,23 @@ CSS = """
   box-shadow:0 6px 24px rgba(0,0,0,.45);max-width:100%}
 .tts .prog{position:absolute;left:0;top:0;height:2px;width:0;background:#e0a458;
   transition:width .25s linear}
-.tts button{border:0;background:transparent;color:#c8cfd7;font-family:inherit;font-size:12px;
+.tts button{border:0;background:transparent;color:#c8cfd7;font-family:inherit;font-size:calc(var(--fs)*0.7059);
   padding:7px 8px;border-radius:14px;cursor:pointer;white-space:nowrap;line-height:1}
 .tts button:active{background:rgba(255,255,255,.09)}
-.tts .main{background:#2b3138;color:#e9ecef;font-weight:500;min-width:50px;font-size:12.5px}
+.tts .main{background:#2b3138;color:#e9ecef;font-weight:500;min-width:50px;font-size:calc(var(--fs)*0.7353)}
 .tts .main.on{background:#e0a458;color:#131518}
-.tts .rate{font-variant-numeric:tabular-nums;color:#9aa3ad;min-width:38px;font-size:11.5px;padding:7px 6px}
-.tts .pos{color:#79828d;font-size:11px;font-variant-numeric:tabular-nums;min-width:34px;
+.tts .rate{font-variant-numeric:tabular-nums;color:#9aa3ad;min-width:38px;font-size:calc(var(--fs)*0.6765);padding:7px 6px}
+.tts .pos{color:#79828d;font-size:calc(var(--fs)*0.6471);font-variant-numeric:tabular-nums;min-width:34px;
   text-align:center;letter-spacing:.02em}
-.tts .x{color:#79828d;font-size:11.5px;padding:7px 7px}
+.tts .x{color:#79828d;font-size:calc(var(--fs)*0.6765);padding:7px 7px}
 .tts .hidden{display:none}
 p.zh.reading{background:rgba(95,201,193,.17);border-left:3px solid #5fc9c1!important;border-radius:0 8px 8px 0}
 @media (max-width:430px){
   .tts{gap:2px;padding:5px 6px}
-  .tts button{font-size:11px;padding:7px 5px}
-  .tts .main{min-width:44px;font-size:11.5px}
-  .tts .pos{min-width:28px;font-size:10.5px}
-  .tts .rate{min-width:30px;font-size:11px}
+  .tts button{font-size:calc(var(--fs)*0.6471);padding:7px 5px}
+  .tts .main{min-width:44px;font-size:calc(var(--fs)*0.6765)}
+  .tts .pos{min-width:28px;font-size:calc(var(--fs)*0.6176)}
+  .tts .rate{min-width:30px;font-size:calc(var(--fs)*0.6471)}
 }
 p.zh.reading::after{content:"";display:inline-block;width:7px;height:7px;margin-left:5px;
   border-radius:50%;background:#5fc9c1;vertical-align:middle;animation:blip 1.1s ease-in-out infinite}
