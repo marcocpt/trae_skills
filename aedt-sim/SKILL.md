@@ -5,44 +5,47 @@ description: Use when 用 AEDT / HFSS 做天线或 PCB 结构仿真，或编写�
 
 # AEDT / HFSS 仿真
 
-**不要凭记忆写 AEDT 接口。** 先读两处，再动手：
+## 前提：这套流程绑在一个工程仓库上
 
-1. `docs/aedt-scripting-notes.md`（工程仓库内）—— 接口语义与所有已知坑，机器无关
-2. `tools/aedt/env.local.ini` —— 本机环境（`MODE` / `WORK_DIR` / `VM_ID`）。没有就 `cp tools/aedt/env.example.ini tools/aedt/env.local.ini` 再改
+需要工作区里有 `tools/aedt/`（脚本与运行器）和 `docs/aedt-scripting-notes.md`（接口笔记）。
 
-仓库里已有可跑脚本：`tools/aedt/dipole_2440.vbs`（半波振子全流程）、`sweep_arm.vbs`（参数扫描）、`reexport.vbs`（不重算重导出）。**改它们的常量比从零写快得多。**
+- 有 → 往下走
+- 没有 → **停下问用户仓库在哪**。不要凭记忆新建目录，也不要自己编 AEDT 接口 ——
+  这个领域里「看起来对」的写法有五六种是会被拒的
 
-## 红线（违反必踩坑）
+## 先读，再动手
 
-| 红线 | 后果 | 正确做法 |
-|---|---|---|
-| 用 PowerShell 调 AEDT | 嵌套结构数组进不去：`CreateReport`、带 `Modes` 的端口全失败 | **一律 VBScript + cscript** |
-| 2D 图元 `WhichAxis` 填平面名（`"XY"`/`"ZX"`） | `0x80070203` | 填**法向轴** `"Z"`/`"Y"`/`"X"` |
-| `DrivenModal` + `Modes` 块建端口 | `0x80070009`，六种写法全败 | `DrivenTerminal` + 扁平参数（`TerminalIDList`/`FullResistance`）+ 在端口片一条边上 `AssignTerminal` |
-| 扫描用 `Discrete` | 101 点 18 分钟，像卡死 | `Type:="Fast"`，40 秒 |
-| `ExportNetworkData` 末位传 `1` | 只有 2 位有效数字，曲线阶梯状 | 末位传 `12` |
-| 重试 `0x80070202/203`、`0x80070009` | 白等 | 这三类是确定性拒绝，改参数；只有 `438` 值得重试 |
-| 缺参数时猜默认路径 | 结果写到意外位置 | 缺 `WORK_DIR` 就报错退出（脚本已如此） |
+1. `docs/aedt-scripting-notes.md` —— 接口语义与全部已知坑，**唯一真相**（含未验证清单）
+2. `tools/aedt/README.md` —— 三种运行方式与脚本清单
+3. `tools/aedt/env.local.ini` —— 本机 `MODE` / `WORK_DIR`；缺就 `cp tools/aedt/env.example.ini tools/aedt/env.local.ini`
+
+## 五条最容易返工的
+
+| 要点 | 细节 |
+|---|---|
+| 只写 VBScript（`cscript //nologo`） | 笔记 §1 |
+| 2D 图元的 `WhichAxis` 填法向轴 `Z/Y/X`，不是 `XY/ZX` | 笔记 §2 |
+| 端口用 `DrivenTerminal` + `FullResistance` 扁平参数，再在端口片边上 `AssignTerminal`；判据是激励列表出现 `T1` | 笔记 §3 |
+| 扫描 `RangeType=LinearStep` + `Type=Fast`（101 点约 40 秒） | 笔记 §4 |
+| `ExportNetworkData` 第 11 个实参是精度，传 12 | 笔记 §5 |
 
 ## 怎么跑
 
-macOS + Parallels 虚拟机：`./tools/aedt/run.sh <script>.vbs`
-原生 Windows：`powershell -ExecutionPolicy Bypass -File tools\aedt\run.ps1 <script>.vbs`
+```bash
+./tools/aedt/run.sh smoke.vbs          # 先预检：这台机器能不能驱动 AEDT
+./tools/aedt/run.sh dipole_2440.vbs
+```
 
-两个 runner 都读 `env.local.ini`，缺配置会拒绝执行。脚本第一个参数是 `WORK_DIR`。
+**退出码才是判据**（0 成功 / 1 有阶段失败），别只看日志里有没有 `DONE`。
 
-## 卡住时的排查顺序
+## 卡住时按这个顺序
 
-1. 看 AEDT 窗口标题：`SOLVED` 表示自适应过了；标题栏里的 `Solved 40 out of 101 frequencies … RUNNING` 说明扫描在跑，不是死了
-2. `tools/aedt/aedt_dialogs.ps1` 枚举窗口标题 —— 模态框（如「找不到 .PDF」）会永久卡住 `OpenProject`，文字能从这里读出来
-3. `tools/aedt/vm_screenshot.ps1` 截图（有些对话框渲染不出来，窗口是黑的）
-4. 删掉 `WORK_DIR\*.lock` 再试
+1. 看 `WORK_DIR\*.log` 里的 err 与 `FAILED STAGE`
+2. 看 AEDT 窗口标题：`SOLVED` 是自适应过了，`... frequencies ... RUNNING` 是扫描在跑
+3. 有弹窗挡着：`tools/aedt/aedt_dialogs.ps1` 枚举标题（比截图快）
+4. 报 `0x8007020B` 或打不开工程：删 `WORK_DIR\*.lock`，确认没有残留 `ansysedt.exe`
 
-## 已知限制（这个安装）
+## 别把未验证当结论
 
-设计变量用不了：`ChangeProperty` 必然失败，GUI 的 Variables 窗口全黑 → Optimetrics 参数化做不了。
-参数扫描靠「一个尺寸一个 design + 脚本循环」。换到正版/新版本环境先验证这条，能建变量就能写真参数化。
-
-## 交付习惯
-
-每个算例把「脚本 + 参数 + 导出数据（全精度 CSV 或 .s1p）+ 结论」落在 `projects/<项目>/sim|reports/`，报告里写清 AEDT 版本和 solver 设置 —— 阶段 6 的设计规范要拿这些当素材。
+笔记 §10 列了未验证项（Modal 端口、`Interpolating`、设计变量、SSH 下的 AEDT、网格收敛）。
+引用这些时必须说明是候选/未验证，不要对用户承诺「已验证可用」。
