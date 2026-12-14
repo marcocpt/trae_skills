@@ -13,7 +13,7 @@
 | 第二次 `open` 存根没有重跑批处理 | 同路径的旧 `WinAppHelper` 进程还在，`open` 只激活它 | 先按精确路径 `pkill -f`，再复制并改写存根 |
 | `.bat` 双击在 Mac 侧被编辑器打开 | Launch Services 把 `.bat` 关联到了 Mac 应用 | 不要用 `open <批处理>`，统一走 `bin/guest-run` |
 | 图形界面自动化报权限违例 | 辅助功能与自动化权限未授予 | 不依赖点击，用文件与日志通信 |
-| IAR 图形界面仍报预构建失败 | 工程仍从 UNC 路径打开 | 命令行通道不受影响；图形界面需映射网络盘并从盘符打开工作区 |
+| IAR 图形界面仍报预构建失败 | 工程仍从 UNC 路径打开 | 命令行通道不受影响；双击入口见 **iar-vm** 技能（macOS 侧接管 `.eww`，自动转盘符，不用改工程文件） |
 | 构建日志里中文乱码 | Windows 侧输出为 GBK，按其它编码显示 | 只依赖英文标记与退出码判定，不解析中文 |
 | 批处理行为异常或只执行第一行 | 换行是 LF | 写成 CRLF |
 | 预构建提示找不到 Python | Windows 侧 Python 不在 PATH | 在调用构建工具前把 `C:\Users\<用户>\AppData\Local\Programs\Python\Python314` 加入 PATH |
