@@ -6,7 +6,7 @@
 
 ## 1. 定位
 
-外部任务系统（支持 GitHub Issue 与 Devboard task 两个 provider）是**跨设备任务索引、人类看板卡片和恢复定位入口**。
+外部任务系统（支持 GitHub Issue、GitLab Issue 与 Devboard task 三个 provider）是**跨设备任务索引、人类看板卡片和恢复定位入口**。
 
 它不是：
 
@@ -33,26 +33,27 @@
 
 ```yaml
 tracking:
-  provider: github | devboard   # 受支持 provider；扩展新 provider 必须在本文件登记
-  repository: owner/repo        # provider=github 时必填
-  issue_number: 286             # provider=github 时必填；provider=devboard 时不得用它承载 task_id
+  provider: github | gitlab | devboard   # 受支持 provider；扩展新 provider 必须在本文件登记
+  repository: owner/repo        # provider=github 或 gitlab 时必填（GitLab 为 group/project 路径）
+  issue_number: 286             # provider=github 或 gitlab 时必填；provider=devboard 时不得用它承载 task_id
   dataset: null                 # provider=devboard 时必填：数据集定位，不含令牌或其他秘密
   project_id: null              # provider=devboard 时必填
   task_id: null                 # provider=devboard 时必填
   sync: synced                  # synced | not-synced | not-authorized | disabled
   sync_reason: null             # 最近一次非 synced 的最小原因，供恢复判断是否重试
   pending_checkpoint: null      # {checkpoint_id, digest, prepared_at}；远端动作前先落盘
-  last_checkpoint_ref: null     # 已确认投递的远端检查点标识（GitHub 为评论；Devboard 为 checkpoint 记录）
+  last_checkpoint_ref: null     # 已确认投递的远端检查点标识（GitHub/GitLab 为评论/note；Devboard 为 checkpoint 记录）
 ```
 
-`provider` 的取值只有 `github` 与 `devboard`，扩展新 provider 必须在本文件登记。provider 由用户当前明确选择或项目政策决定（§8 的两个 policy 模板），**不自动探测**；已有绑定按记录中的 provider 复用，不因项目政策改变而迁移。
+`provider` 的取值只有 `github`、`gitlab` 与 `devboard`，扩展新 provider 必须在本文件登记。provider 由用户当前明确选择或项目政策决定（§8 的三个 policy 模板），**不自动探测**；已有绑定按记录中的 provider 复用，不因项目政策改变而迁移。
 
-### 2.1 两种 provider 的定位与绑定
+### 2.1 三种 provider 的定位与绑定
 
 - `provider=github`：定位字段是 `repository` + `issue_number`，绑定成立要求两者有效；
+- `provider=gitlab`：定位字段是 `repository` + `issue_number`（`repository` 为 GitLab 项目路径，如 `group/project`；`issue_number` 为 issue iid），绑定成立要求两者有效；GitLab 与 GitHub 共用 Issue 路径语义，仅 transport 与身份信任边界按 §6.1、§11 替换；
 - `provider=devboard`：定位字段是 `dataset` + `project_id` + `task_id`，绑定成立要求三者全部非空。`dataset` 是协调服务的数据集标识（如 `central:<scope>` 或 `github-decentralized:<owner/repo>#<branch>`），只写稳定标识，不写令牌、会话秘密或本机绝对路径；
 - **`task_id` 不得填进 `issue_number`**，`issue_number` 也不得充当 Devboard 绑定；两个字段只按记录声明的 `provider` 解释。未知 provider 或 provider 与定位字段不匹配时，该记录不是有效绑定；
-- `sync` / `sync_reason` / `pending_checkpoint` / `last_checkpoint_ref` 在两个 provider 下复用同一语义（§4、§6），不新增第二套状态字段。
+- `sync` / `sync_reason` / `pending_checkpoint` / `last_checkpoint_ref` 在三个 provider 下复用同一语义（§4、§6），不新增第二套状态字段。
 
 约束：
 
@@ -77,7 +78,7 @@ tracking:
 ## 3. 绑定规则
 
 - 绑定时机：worktree 与分支确定之后、该工作流对应的绑定 Gate 之前——Feature/Bug 在 Environment Stage，两个速通工作流在 Intake Stage；
-- **provider 路由**：`provider=github` 执行 Issue 路径，`provider=devboard` 执行 task_id 路径；两条路径共享本文件的绑定时机、幂等、失败矩阵与写回语义，不另建状态系统；
+- **provider 路由**：`provider=github` 与 `provider=gitlab` 执行 Issue 路径（GitLab 项目路径 + issue iid；transport 见 §11），`provider=devboard` 执行 task_id 路径；三条路径共享本文件的绑定时机、幂等、失败矩阵与写回语义，不另建状态系统；
 - **默认动作是新建**：四类长流程工作流在没有既有绑定 Issue 时，必须在对应绑定 Gate 前创建一张并绑定；`provider=devboard` 在没有既有 `task_id` 时，必须在同一 `dataset` / `project_id` 内创建或复用恰好一个 task。创建前先按 §3.1 对账，新建属窄范围常设授权（范围与禁止项见 §8.1）；
 - 新建时按 §5 骨架填写标题与稳定信息正文（含 `Workflow ID` 行），**禁止写入 worktree 绝对路径**；创建后必须在本轮摘要或 checkpoint 中报告 Issue 号；`provider=devboard` 报告 `task_id`；
 - **只有已绑定**（`issue_number` 非 `null`）的 `tracking` 才复用并校验 `repository` / `issue_number`，不重建；对象存在但 `issue_number` 为 `null` 属已尝试未绑定（§2），按 §3.1 与 §4 的对应原因恢复，**不得当成既有绑定而跳过对账**；`provider=devboard` 以 `task_id` 非 `null` 且 `dataset` / `project_id` 齐全为已绑定判据，缺一即按未绑定处理；
@@ -87,11 +88,11 @@ tracking:
 - 需要独立 worktree、独立 Agent、独立 branch、独立完成或阻塞时，才用 Sub-Issue 或新的 Devboard task；
 - 绑定后在 Issue 正文 Workflow 节写入 `Workflow ID`——它是关闭防线（§6.5）与远端选取（§6.1 第 3 条）识别绑定的唯一远端来源；合同前旧卡缺失该行时，防线 fail-safe 跳过。`provider=devboard` 时 `Workflow ID` 写入任务描述或首个 checkpoint，供对账定位；
 - **项目显式选择 Devboard 后，不再默认创建第二张 tracking Issue**：`provider=devboard` 的绑定只建立 `task_id`，不再为同一工作流默认开 Issue；只有额外明确选择时才投影到 Issue（§8.2）；
-- **既有 `provider=github` 绑定只读恢复**：不自动重建为 Devboard 任务、不自动关闭 Issue；恢复方按记录中的 provider 取定位元数据，项目改用 Devboard 只影响新的绑定。
+- **既有 `provider=github` / `provider=gitlab` 绑定只读恢复**：不自动重建为 Devboard 任务、不自动关闭 Issue、不跨 GitHub/GitLab 互相迁移；恢复方按记录中的 provider 取定位元数据，项目改用 Devboard 只影响新的绑定。
 
 ### 3.1 创建的幂等与崩溃恢复
 
-创建远端任务记录是自动尝试的远端副作用（GitHub 为 Issue，Devboard 为 task），崩溃或响应丢失会让本地 state 可能尚未记录有效绑定。为避免同一 workflow 出现第二张 Issue 或第二个 `task_id` 账本，恢复时按固定顺序处理：
+创建远端任务记录是自动尝试的远端副作用（GitHub / GitLab 为 Issue，Devboard 为 task），崩溃或响应丢失会让本地 state 可能尚未记录有效绑定。为避免同一 workflow 出现第二张 Issue 或第二个 `task_id` 账本，恢复时按固定顺序处理：
 
 1. **先对账再创建**：创建前按 `Workflow ID`（§3 末条）检索本仓库已有 Issue；命中**唯一且可信**的匹配即直接绑定，不新建。可信判定沿用 §6.1 的来源信任原则——`Workflow ID` 与本 workflow 完全一致、该 Issue 未被其他 workflow 绑定，且作者关联在 §6.1 的 association 信任边界内（公开仓库里第三方预先创建的同号 Issue 因此不被自动绑定）。`provider=devboard` 时先按服务端 `request_id` 幂等键或 `Workflow ID` + `dataset` / `project_id` 查询已有 task，唯一匹配即复用。
 2. **结果不确定时先查找、不盲目重试**：创建调用超时、响应丢失或进程崩溃后，恢复必须先按 `Workflow ID` 查证；**禁止跳过查证直接重试创建**。Devboard 先查任务列表或 `get_task_context`；不得静默重试开出第二账本。
@@ -133,7 +134,7 @@ tracking:
 
 ## 5. 远端任务正文只放稳定信息
 
-正文变化频率低，不随进度重写。`provider=github` 写入 Issue 正文；`provider=devboard` 写入任务的目标/描述字段，两者使用同一骨架：
+正文变化频率低，不随进度重写。`provider=github` 或 `provider=gitlab` 写入 Issue 正文；`provider=devboard` 写入任务的目标/描述字段，三者使用同一骨架：
 
 ```markdown
 ## Goal
@@ -161,7 +162,7 @@ Plan: ...
 
 ## 6. 进度用 checkpoint
 
-不重写正文，只在关键时机追加 checkpoint：`provider=github` 追加 Issue 评论，`provider=devboard` 追加任务检查点（`append_checkpoint`）；字段与语义相同。
+不重写正文，只在关键时机追加 checkpoint：`provider=github` 或 `provider=gitlab` 追加 Issue 评论 / note，`provider=devboard` 追加任务检查点（`append_checkpoint`）；字段与语义相同。
 
 格式：
 
@@ -211,14 +212,14 @@ none
 
 ### 6.1 如何选最新 checkpoint（2026-10-02 真实 GitHub 探针冻结）
 
-checkpoint 的读取与排序按 provider 分支；两条路径共享本节字段语义与 malformed
+checkpoint 的读取与排序按 provider 分支；各路径共享本节字段语义与 malformed
 判据，检查点只提供定位和恢复线索，**不提供 Workflow Gate PASS**：
 
-| 环节 | GitHub | Devboard |
+| 环节 | GitHub / GitLab | Devboard |
 |---|---|---|
 | 任务定位 | repository + issue_number | dataset + project_id + task_id |
-| checkpoint 读取 | Issue 评论接口 | Devboard 任务检查点读取（`get_task_context` 的检查点读面） |
-| 最新记录选择 | 下述 comment id 规则 | **服务端确认的检查点顺序与身份**（按服务端返回的检查点序取最新，不以本地时间或 marker 顺序重排） |
+| checkpoint 读取 | GitHub Issue 评论接口 / GitLab Issue notes 接口 | Devboard 任务检查点读取（`get_task_context` 的检查点读面） |
+| 最新记录选择 | 下述 comment id / note id 规则 | **服务端确认的检查点顺序与身份**（按服务端返回的检查点序取最新，不以本地时间或 marker 顺序重排） |
 | 丢响应查重 | checkpoint_id / digest（§6.3） | 同一 checkpoint_id / digest，按服务端权威结果对账 |
 | 读取失败 | 保守记录失败 | 同样保守失败，不推测最新状态 |
 
@@ -235,6 +236,8 @@ checkpoint 的读取与排序按 provider 分支；两条路径共享本节字�
 6. **编辑策略**：编辑不改 comment id 与 created_at（探针实测），故**排序键**稳定；但编辑可改变**评论资格**——改掉 marker 或任一必填字段 → malformed 丢弃，改 `checkpoint_id` → 视为新 checkpoint（交由步骤 4 防重）。checkpoint 评论约定 **append-only**：正文更正只允许追加，不得改写既有字段；恢复方每次抓取按上述规则**重新评估资格**，不缓存资格结论。
 7. **机械可核计数**：每次选取必须输出 `fetched_total / marker_candidates / malformed / untrusted / after_workflow_filter / duplicates` 六个计数，防止解析失败被静默吞掉（探针当日曾因 jq 正则旗标误用出现 `parsed=0` 假象而无所察觉）。
 8. **来源真实性（防线场景必选）**：checkpoint 评论作者采用 GitHub author association 白名单（`author_association` ∈ OWNER / COLLABORATOR / MEMBER）作为信任边界——该边界是**关联身份 allowlist，不等价于仓库写权限判定**；不可信来源（NONE / CONTRIBUTOR 等）整条丢弃并计 `untrusted`。guard 场景必选启用；工作流正常 checkpoint 由 owner 令牌发布，天然满足。迁入组织仓库或需真实权限判定时，须另行升级选取实现并重新取证。
+
+`provider=gitlab` 时同一选取与 malformed 判据适用于 GitLab Issue notes：按 note id 单调递增排序（取最大者为最新、同 `checkpoint_id` 取最小者为首次投递），来源真实性以项目成员身份（OWNER / MAINTAINER / DEVELOPER）为信任边界；GitHub 探针证据不外推为 GitLab 实机证据，首次使用须按步骤 7 的同一组计数核对。
 
 ### 6.2 写回时机（只有这六个）
 
@@ -272,9 +275,9 @@ checkpoint 的读取与排序按 provider 分支；两条路径共享本节字�
 1. Closure：`status=completed` 后，顺序固定——写最终 checkpoint（写回时机 5）→ 同步看板「完成」→ close；
 2. `abandoned` 处置：写 `state_status=abandoned` 的 checkpoint（写回时机 6）→ 把对应卡片从看板移出（archive item）→ close。
 
-除以上两个入口外不存在第三种合法关闭路径。工作流处于 `active` / `paused` / `handoff-ready` 期间**禁止关闭已绑定 Issue**；确需中途放弃，先走 `abandoned` 处置。外部（非本工作流会话）直接关闭已绑定 Issue 不产生任何投影语义——看板与恢复结论仍以最新 checkpoint 和 runtime state 为准（见 §1.1、§10）。恢复时若 runtime 已为 terminal 状态（completed / abandoned）而 Issue 仍 open，按最新 checkpoint 幂等补 close。既有 `provider=github` 绑定**不因改用 Devboard 自动关闭**：本节两个入口不变，项目改用 Devboard 只影响新的绑定。
+除以上两个入口外不存在第三种合法关闭路径。工作流处于 `active` / `paused` / `handoff-ready` 期间**禁止关闭已绑定 Issue**；确需中途放弃，先走 `abandoned` 处置。外部（非本工作流会话）直接关闭已绑定 Issue 不产生任何投影语义——看板与恢复结论仍以最新 checkpoint 和 runtime state 为准（见 §1.1、§10）。恢复时若 runtime 已为 terminal 状态（completed / abandoned）而 Issue 仍 open，按最新 checkpoint 幂等补 close。既有 `provider=github` / `provider=gitlab` 绑定**不因改用 Devboard 自动关闭**：本节两个入口不变，项目改用 Devboard 只影响新的绑定。
 
-可选机械防线：目标项目安装**两个文件**——本模板复制到 `.github/workflows/dd-checkpoint-close-guard.yml`，canonical 选取脚本 [checkpoint_select.py](../scripts/checkpoint_select.py) 复制到目标仓库 `scripts/dd/checkpoint_select.py`（模板不含选取逻辑，避免第二套实现）。防线只做一件事：Issue 被关闭时，按 Issue 正文 `Workflow ID` 调用 §6.1 选取最新合法 checkpoint，其 `state_status` 非 completed / abandoned 则自动评论提醒并 reopen；正文缺失 `Workflow ID`（合同前旧卡）时 fail-safe 跳过，不做跨 workflow 判定。安装与否不改变任何 Gate。
+可选机械防线（GitHub 专用模板）：目标项目安装**两个文件**——本模板复制到 `.github/workflows/dd-checkpoint-close-guard.yml`，canonical 选取脚本 [checkpoint_select.py](../scripts/checkpoint_select.py) 复制到目标仓库 `scripts/dd/checkpoint_select.py`（模板不含选取逻辑，避免第二套实现）。防线只做一件事：Issue 被关闭时，按 Issue 正文 `Workflow ID` 调用 §6.1 选取最新合法 checkpoint，其 `state_status` 非 completed / abandoned 则自动评论提醒并 reopen；正文缺失 `Workflow ID`（合同前旧卡）时 fail-safe 跳过，不做跨 workflow 判定。安装与否不改变任何 Gate。GitLab 项目不套用该 GitHub workflow 模板；GitLab Issue 关闭规则仍由本节两个合法入口约束。
 
 ## 7. checkpoint 不是证据
 
@@ -297,6 +300,21 @@ Issue 评论里写 `CI PASS` 不等于 `full_ci_run=PASS`。接管方必须按�
 追加工作流 checkpoint 评论、同步看板状态列；关闭对应 Issue 仅限 §6.5 两个合法入口。
 
 这些操作仅用于工作流状态投影，不构成 commit、push、PR、merge、CI 或发布授权。
+```
+
+项目采用 GitLab 作为 tracking provider 时，改用对应模板：
+
+```markdown
+## GitLab task tracking policy
+
+对于已绑定 tracking 的 Feature / Bug 工作流，允许 Agent 更新对应 GitLab Issue、
+追加工作流 checkpoint 评论（note）、同步看板状态列；关闭对应 Issue 仅限 §6.5 两个合法入口。
+
+这些操作仅用于工作流状态投影，不构成 commit、push、MR、merge、CI 或发布授权。
+
+若项目同时声明 GitLab Issues 为遗留问题的唯一事实来源，可在同一政策下增加：
+新发现且不修的遗留项按项目约定创建或登记 Issue（索引文件只做入口），
+已修复项关闭并附证据；该约定不扩大上述 Git 授权。
 ```
 
 项目显式采用 Devboard 作为 tracking provider 时，改用对应模板：
@@ -355,6 +373,7 @@ tracking 绑定与任务租约是两回事：§2 的"tracking 失败不阻塞 Ga
 ```text
 按 provider 读取最新 checkpoint（§6.1 的 provider 分支）：
   provider=github    → 读 Issue，按 marker + workflow_id 定位最新 checkpoint
+  provider=gitlab    → 读 GitLab Issue notes，按 marker + workflow_id 定位最新 checkpoint
   provider=devboard  → 读绑定 task 的检查点（dataset/project_id/task_id），
                        按服务端确认的检查点序取最新
   → 只取定位元数据：branch / workflow_id / source checkpoint ref
@@ -444,6 +463,9 @@ bug-fast-track
 
 ```text
 provider=github    优先：项目已配置的 GitHub connector / MCP；否则：gh CLI
+provider=gitlab    优先：项目已配置的 GitLab connector / MCP；否则：GitLab REST API
+                   （token 从项目约定位置/环境读取，禁止写入仓库、日志或聊天；
+                   project id/path 由项目 AGENTS 或 docs/AI/ISSUES.md 提供，不靠目录名猜测）
 provider=devboard  优先：Devboard MCP；否则：devboard CLI；只读查询可降级到
                    本机 HTTP（见 dvb 的 MCP→CLI→HTTP 顺序）；禁止绕过服务端
                    直接读 SQLite 或 board 仓文件充当事实源
@@ -460,7 +482,7 @@ provider=devboard  优先：Devboard MCP；否则：devboard CLI；只读查询�
 | `boot`（workflow type `project-bootstrap`） | 项目治理与基础环境 | **第一阶段不自动创建、不自动绑定、不自动投影**；runtime schema 容忍 `tracking` 不等于默认覆盖；§2 的强制尝试约束与 §8.1 常设授权均不适用于 project-bootstrap 整个工作流；其第一阶段另明确不自动创建/绑定/投影 |
 | `fft` / `bfix` | 速通与补齐的领域规则（含各自的绑定 Gate 位置） | 不改 `tracking` 语义、不复制 §4 词表；只在 Intake 提供 §3 调用点，并把绑定结果按 owner 合同落盘 |
 | `brch` | 多 Agent 分支可见性、同步与集成门禁 | 不管分支集成，只管任务索引与恢复定位 |
-| `later` | LATER 项的文件即 ID 体系 | **不改 LATER**。LATER 提升为开发任务时，Issue 正文引用 LATER 文件路径，不搬运内容 |
+| `later` | LATER 项的文件即 ID 体系 | **不改 LATER**。项目 AGENTS 声明 GitLab/GitHub Issues 为遗留问题唯一事实来源时，`later` 按项目约定登记 Issue 或索引（如 `docs/AI/ISSUES.md`），不新建平行 `docs/AI/later/`；否则 LATER 提升为开发任务时，Issue 正文引用 LATER 文件路径，不搬运内容 |
 
 ## 13. 红线
 

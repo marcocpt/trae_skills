@@ -33,6 +33,8 @@
 
 按调用关系、数据流、共享模型和用户流程检查需要同步的长期文档，遵循 [artifact-lifecycle](../../wrt/references/artifact-lifecycle.md) 的生命周期结论；无需更新的要有明确结论，不是"忘了"。关闭欠账 `docs`。
 
+若项目 `AGENTS.md` 规定遗留问题统一登记到外部 Issue 系统（如 GitLab/GitHub Issues 或 `docs/AI/ISSUES.md` 索引），在收尾时执行一次遗留扫描：本次新发现且不修的登记到 Issue/索引，已修复的关闭对应 Issue 并贴证据，已有条目不重复登记；不新建与项目约定平行的清单。
+
 任务完成时按 [artifact-lifecycle](../../wrt/references/artifact-lifecycle.md) §3.6 复用既有任务入口保存结案记录；不另建总结，交接正式流程时由接手方继续同一入口。
 
 ## 5. 逐条关闭与豁免

@@ -647,3 +647,32 @@ class TestLocatorChecksPrecedeBoundPass(unittest.TestCase):
         assert_clean_run(self, code, out, err)
         self.assertEqual(code, EXIT_PASS,
                          "a recorded failed attempt is not a binding claim")
+
+    def test_t95_gitlab_binding_requires_repository_and_issue_number(self):
+        code, out, err = run_validator(tracked({
+            "provider": "gitlab", "repository": "group/project",
+            "issue_number": 12, "sync": "synced"}))
+        assert_clean_run(self, code, out, err)
+        self.assertEqual(code, EXIT_PASS, "a complete GitLab locator is a binding")
+
+        code, out, err = run_validator(tracked({
+            "provider": "gitlab", "issue_number": 12, "sync": "synced"}))
+        assert_clean_run(self, code, out, err)
+        self.assertEqual(code, EXIT_FAIL,
+                         "provider=gitlab requires repository + issue_number")
+
+        code, out, err = run_validator(tracked({
+            "provider": "gitlab", "repository": "group/project",
+            "sync": "not-synced", "sync_reason": "remote-unresolvable"}))
+        assert_clean_run(self, code, out, err)
+        self.assertEqual(code, EXIT_PASS,
+                         "a recorded failed GitLab attempt without a locator is not a binding claim")
+
+    def test_t96_gitlab_binding_rejects_devboard_locator_fields(self):
+        code, out, err = run_validator(tracked({
+            "provider": "gitlab", "repository": "group/project",
+            "issue_number": 12, "dataset": "central:local",
+            "project_id": "devboard", "task_id": "task-1", "sync": "synced"}))
+        assert_clean_run(self, code, out, err)
+        self.assertEqual(code, EXIT_FAIL,
+                         "a GitLab primary binding must not hold devboard locators")

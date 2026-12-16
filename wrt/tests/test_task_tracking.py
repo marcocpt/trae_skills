@@ -957,6 +957,8 @@ class TestDevboardProvider(unittest.TestCase):
                       "§8 must give projects a Devboard policy template")
         self.assertIn("GitHub task tracking policy", policy,
                       "§8 must keep the existing GitHub policy template")
+        self.assertIn("GitLab task tracking policy", policy,
+                      "§8 must give GitLab projects a policy template")
 
     def test_devboard_locator_never_reuses_issue_number(self):
         sec = self._sec("2. 状态字段")
@@ -1910,8 +1912,8 @@ class TestVocabularyDriftMutations(unittest.TestCase):
 
     def test_m7_validator_drops_a_provider(self):
         mutated = self.v_src.replace(
-            'SUPPORTED_PROVIDERS = frozenset({"github", "devboard"})',
-            'SUPPORTED_PROVIDERS = frozenset({"github"})')
+            'SUPPORTED_PROVIDERS = frozenset({"github", "gitlab", "devboard"})',
+            'SUPPORTED_PROVIDERS = frozenset({"github", "devboard"})')
         self.assertNotEqual(mutated, self.v_src, "mutation target must exist")
         self.assertTrue(self._guard_fails(mutated, self.tt_src, ("test_t75",)), "M7 not caught")
     def test_m8_owner_gains_an_extra_mandatory_workflow_type(self):

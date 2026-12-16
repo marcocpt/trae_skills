@@ -168,6 +168,8 @@ Gate：
 - 按需使用 nested `AGENTS.md`；
 - Trae/其他宿主文件是薄适配器，不复制 Standards/Architecture；
 - 明确 Always read / Read when relevant / Do not preload；
+- 若项目使用外部 Issue 跟踪，根 `AGENTS.md` 含 Issue 工作流入口与收尾遗留扫描政策（索引与操作指南引用，不复制跟踪状态）；
+- 根 `AGENTS.md` 含按任务类型的 Skill 路由（`bfix`/`fft`/`bug`/`fdev`/`boot` 等）或明确不适用；
 - `host=trae` 时包含“完成后 ASK 结束或其他任务”的硬约束。
 
 ### Phase Contract

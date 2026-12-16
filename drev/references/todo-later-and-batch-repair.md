@@ -72,7 +72,7 @@ TODO 状态与验证摘要、逐批验证摘要属于 `working`/`evidence`，LAT
 
 **强制规则：** 审核中发现、但后续才实现/延后/暂缓的事项，一律必须记入 LATER 持久化，避免遗忘。不得只在会话里口头延后或停留在记忆里；不得因为"不主动建文档"而跳过写入。
 
-路径固定为项目根 `docs/AI/later/`（一项一文件）。LATER 的去重、条目创建/更新（含模板、文件名、frontmatter 必填字段、正文分节要求）、INDEX 刷新及 Delivery 交付边界统一按 [later](../../later/SKILL.md) 执行，不在此复述。LATER 条目记录现状、延后理由、触发条件与关闭所需证据，但不扩写成方案文档。
+LATER 的落盘体系按 [later](../../later/SKILL.md) 判定：项目已声明 GitLab/GitHub Issues 为遗留问题唯一事实来源时登记 Issue/项目索引（不新建 `docs/AI/later/`），否则路径为项目根 `docs/AI/later/`（一项一文件）。去重、条目创建/更新（含模板、文件名、frontmatter 必填字段、正文分节要求）、INDEX 刷新及 Delivery 交付边界统一按 [later](../../later/SKILL.md) 执行，不在此复述。LATER 条目记录现状、延后理由、触发条件与关闭所需证据，但不扩写成方案文档。
 
 ## 收尾分组
 

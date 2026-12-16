@@ -49,7 +49,7 @@ state_file: $(git rev-parse --git-dir)/docreview-state.json
 4. ASK 审核模式；
 5. ASK 起始章节；
 6. ASK TODO 保存路径，默认 `docs/AI/doc-review-todo/<doc-name>_TODO.md`；
-7. LATER 固定为项目根 `docs/AI/later/` 目录（一项一文件，见 [later](../later/SKILL.md)），不重复询问；
+7. LATER 的落盘体系按 [later](../later/SKILL.md) 判定（项目已声明 GitLab/GitHub Issues 为遗留问题唯一事实来源时登记 Issue/项目索引，否则写入项目根 `docs/AI/later/` 一项一文件），不重复询问；
 8. 写入状态后进入 Review Loop。
 
 纯只读且不落盘、不修复时不询问 worktree。
@@ -100,7 +100,7 @@ TODO 使用 Logseq 兼容的 Markdown task：
 - 模式 B 验证过代码时必须有推荐修复文件与理由；
 - 代码位置、HTML 预览只在真实存在时写；
 - 待办不写 `修复SHA`；标记 `[x]` 时最后追加 `修复SHA:: <短SHA>`；
-  - LATER 通过 [later](../later/SKILL.md) 去重后写入 `docs/AI/later/`（一项一文件，frontmatter + 分节正文）；INDEX 刷新规则遵循该 Skill，不在此重复。
+  - LATER 通过 [later](../later/SKILL.md) 去重后按其体系判定落盘（项目已启用 GitLab/GitHub Issues 时登记 Issue/项目索引；否则写入 `docs/AI/later/` 一项一文件，frontmatter + 分节正文）；INDEX 刷新规则遵循该 Skill，不在此重复。
 
 完整 schema、去重、并行分组见 [todo-later-and-batch-repair.md](references/todo-later-and-batch-repair.md)。
 
