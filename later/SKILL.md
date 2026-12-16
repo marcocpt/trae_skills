@@ -60,7 +60,10 @@ description: 用户延后工作时使用（"稍后/以后/回头/晚点/先跳�
 
 ## 体系检测（先于写入）
 
-写入前检测项目处于哪种 LATER 体系：
+写入前先检测项目是否已启用外部 Issue 跟踪：项目 `AGENTS.md` / `docs/AI/ISSUES.md` 声明 GitLab/GitHub Issues 为遗留问题唯一事实来源，或项目提供 `docs/howto/gitlab_mr.md` 等操作指南。
+
+- **已启用外部 Issue 跟踪** → 按项目约定登记到对应 Issue 系统（新建/更新 issue，或按项目索引文件登记并回填链接）；**不创建 `docs/AI/later/`**，避免与 Issue 形成两套事实源。issue 的定位三行、标签词表、关闭条件与收尾纪律遵循项目指南；无权限或远端不可用时在项目约定的索引文件中本地登记并注明待同步，不静默退回 `docs/AI/later/`。项目 AGENTS 已授权 Issue 写入时按该政策执行，不再重复询问工作环境。
+- 未启用外部 Issue 跟踪时，按以下体系检测：
 
 1. `docs/AI/later/` 目录存在 → **新体系**，按本文件流程执行；
 2. 只有旧单文件 `docs/AI/LATER.md` 且无 `later/` 目录 → **ASK 用户**：
@@ -169,6 +172,7 @@ LATER 条目与 INDEX 分别为 `working`/`derived`，详见 [wrt/artifact-lifec
 ## 红线 - 以下行为都是失败
 
 - 用户说"以后再说"时用 TodoWrite 记录而非 `docs/AI/later/`
+- 项目已声明 GitLab/GitHub Issues 为遗留问题唯一事实来源，却仍新建 `docs/AI/later/` 形成两套事实源
 - 不查 `docs/AI/later/` 现有条目就直接新增（导致重复）
 - 在新体系中重新引入全局顺序号（回到多分支撞号的老问题）
 - 文件名与 frontmatter `id` 不一致
@@ -201,7 +205,7 @@ LATER 条目与 INDEX 分别为 `working`/`derived`，详见 [wrt/artifact-lifec
 
 | 操作 | 步骤 |
 |------|------|
-| 记录延后事项 | 检测体系 → Grep `docs/AI/later/` 关键词 → 有候选则子代理精判 → 修改已有文件或新增 `LATER-<YYYYMMDD>-<slug>.md` → 有 INDEX 脚本则刷新（同一 change set，获 Delivery 授权时同 commit） |
+| 记录延后事项 | 检测项目是否已启用外部 Issue 跟踪（项目 AGENTS / ISSUES.md）→ 已启用则按项目约定登记 Issue/索引；否则检测体系 → Grep `docs/AI/later/` 关键词 → 有候选则子代理精判 → 修改已有文件或新增 `LATER-<YYYYMMDD>-<slug>.md` → 有 INDEX 脚本则刷新（同一 change set，获 Delivery 授权时同 commit） |
 | 首次创建 | 创建 `docs/AI/later/`，有 `_TEMPLATE.md` 则复制，写入第一条 |
 | 标记完成 | 用户确认后改 frontmatter `status: closed` + `closed_at` + `closed_by_commits` + `evidence`，文件原地不动，刷新 INDEX |
 | 发现已解决 | 主动建议用户确认，不直接标记 |

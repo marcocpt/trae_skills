@@ -35,6 +35,8 @@
 
 任务完成时按 [artifact-lifecycle](../../wrt/references/artifact-lifecycle.md) §3.6 在同一入口保存结案记录，不默认新增历史报告；普通 Bug 的文档无需更新结论也留在该入口，保留根因与回归依据。
 
+若项目 `AGENTS.md` 规定遗留问题统一登记到外部 Issue 系统（如 GitLab/GitHub Issues 或 `docs/AI/ISSUES.md` 索引），在 Documentation/收尾时执行一次遗留扫描：新发现且不修的登记到 Issue/索引，已修复的关闭对应 Issue 并贴证据，已有条目不重复登记；不新建与项目约定平行的清单。
+
 Gate：文档/合同与修复一致，或已给可验证的无需修改结论；行为变化已裁决；状态写入路径和结论，`current_stage=delivery`。
 
 ## 2. Delivery

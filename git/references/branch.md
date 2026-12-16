@@ -31,10 +31,12 @@ main
 
 | 前缀 | 用途 | 命名格式 | 示例 |
 |------|------|---------|------|
-| `feature/` | 新功能开发 | `feature/{F编号}-{描述}` | `feature/F3.1-ocr-acceleration` |
-| `fix/` | 缺陷修复 | `fix/{F编号}-{描述}` | `fix/F2.4-hotkey-conflict` |
+| `feature/` | 新功能开发 | `feature/{F编号或issue号}-{描述}` | `feature/F3.1-ocr-acceleration` |
+| `fix/` | 缺陷修复 | `fix/{F编号或issue号}-{描述}` | `fix/F2.4-hotkey-conflict` / `fix/1-rf-sync-data-chip-width` |
 | `docs/` | 文档变更 | `docs/{主题}` | `docs/ai-git-workflow` |
 | `refactor/` | 重构 | `refactor/{模块}` | `refactor/core-state-machine` |
+
+- 项目启用外部 Issue 跟踪时，可用 issue 编号替代 F 编号（如 `fix/1-rf-sync-data-chip-width`）；以项目 `AGENTS.md` 约定为准。
 
 ### 命名约束
 

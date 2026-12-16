@@ -35,7 +35,7 @@ description: 面向领域新手交互式审核 XCTest 测试用例。解释领�
 - 被测源码
 - Fixture、Mock、Stub
 - 测试辅助工具和测试资源
-- 现有 TODO 文件或 `docs/AI/later/` 条目
+- 现有 TODO 文件或项目遗留跟踪项（`docs/AI/later/` 条目，或项目约定的 Issue/ISSUES.md 索引）
 
 没有领域权威文档时，可以审核 XCTest 结构和测试有效性，但不得声称某领域行为“按需求必须覆盖”。
 

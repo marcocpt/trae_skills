@@ -66,10 +66,10 @@ devboard call bind_worktree ...                         # 非租约动作不再�
 
 四类长流程工作流（feature-development / feature-fast-track / bug-fix / bug-fast-track）在项目政策选择 Devboard 后，绑定按共享合同 [task-tracking.md](../wrt/references/task-tracking.md) 执行：
 
-- state 的 `tracking` 记 `provider=devboard` + `dataset` + `project_id` + `task_id` 三项定位；`task_id` 不得写进 `issue_number`，两个 provider 的定位字段互不代用；
+- state 的 `tracking` 记 `provider=devboard` + `dataset` + `project_id` + `task_id` 三项定位；`task_id` 不得写进 `issue_number`，各 provider 的定位字段互不代用；
 - 项目已选择 Devboard 时**不自动再开 Issue**：绑定只建立 `task_id`，只有用户或项目政策额外明确选择时才投影 Issue（见该合同 §3/§8.2）；
 - 建任务前先对账：按服务端 `request_id` 幂等键或 `Workflow ID` + `dataset` / `project_id` 查询已有任务，唯一命中即复用；创建超时/丢响应时先查证再决定，**不得静默重试开出第二账本**；多命中记 `binding-ambiguous` 不自动选择；
-- 既有 `provider=github` 绑定只读恢复，不自动重建为 Devboard 任务、不自动关闭 Issue；
+- 既有 `provider=github` / `provider=gitlab` 绑定只读恢复，不自动重建为 Devboard 任务、不自动关闭 Issue；
 - tracking 失败不阻塞 Workflow Gate，也不授予执行租约：需要独占任务（`claim_task`）的实现写入必须在租约实际取得成功后才开始，任务租约在实际执行前另行验证。
 - **首次绑定的建单授权有两个来源**：项目 `AGENTS.md` 采用 task-tracking §8 的 Devboard
   task tracking policy（其第 1 条即授权"为本工作流首次创建或复用恰好一个 task"），

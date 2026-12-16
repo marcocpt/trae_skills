@@ -117,7 +117,7 @@
 
 不得只写一句模糊的“后续优化”。
 
-LATER 的文件位置、条目格式与去重遵循 [later](../../later/SKILL.md)（项目根 `docs/AI/later/` 一项一文件，frontmatter + 分节正文，先查后写；项目有 INDEX 生成脚本时，改动条目的同一 commit 必须刷新 INDEX）。TODO 文件位置参照 [drev](../../drev/SKILL.md) 约定，默认 `docs/AI/doc-review-todo/` 下按测试文件名命名；如项目已有 TODO 文件则追加。
+LATER 的落盘体系、文件位置、条目格式与去重遵循 [later](../../later/SKILL.md)（项目已声明 GitLab/GitHub Issues 为遗留问题唯一事实来源时登记 Issue/项目索引，不新建 `docs/AI/later/`；否则项目根 `docs/AI/later/` 一项一文件，frontmatter + 分节正文，先查后写；项目有 INDEX 生成脚本时，改动条目的同一 commit 必须刷新 INDEX）。TODO 文件位置参照 [drev](../../drev/SKILL.md) 约定，默认 `docs/AI/doc-review-todo/` 下按测试文件名命名；如项目已有 TODO 文件则追加。
 
 然后停止当前类别，不输出类别小结；询问用户是否进入下一类测试（不得自动进入，需用户明确说才执行）。
 

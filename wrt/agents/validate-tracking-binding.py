@@ -78,7 +78,7 @@ SELF_RECORDING_SYNC = frozenset(
     sync for sync, reason in RECORDED_OUTCOMES if reason is None)
 
 # task-tracking §2: providers registered in this contract.
-SUPPORTED_PROVIDERS = frozenset({"github", "devboard"})
+SUPPORTED_PROVIDERS = frozenset({"github", "gitlab", "devboard"})
 
 # task-tracking §2: the only nested fields of the tracking object.
 TRACKING_FIELDS = frozenset({
@@ -207,6 +207,7 @@ def evaluate(state: dict) -> tuple[int, str]:
       7. provider present but unregistered          -> fail
       8. provider-routed binding:
            provider=github (or null) + positive int issue_number -> pass
+           provider=gitlab + repository + positive int issue_number -> pass
            provider=devboard + non-empty dataset/project_id/task_id -> pass
                                                      -> otherwise continue
       8b. synced claims are locator-consistent (task-tracking §2.1/§13):
@@ -271,16 +272,16 @@ def evaluate(state: dict) -> tuple[int, str]:
     # the §4 recorded-outcome branch below. issue_number beside a complete
     # devboard triple is the §8.2 explicitly authorized projection; it never
     # substitutes the locator and never authorizes a second ledger.
-    if provider == "github":
+    if provider in ("github", "gitlab"):
         if stray_devboard:
             return EXIT_FAIL, (
-                "provider=github carries devboard task locator fields; a GitHub "
+                f"provider={provider} carries devboard task locator fields; an Issue "
                 "primary binding must not hold a second ledger identity "
                 "(task-tracking §2.1/§13)")
         if issue_number is not None:
             if _string_field(tracking, "repository") is None:
                 return EXIT_FAIL, (
-                    "provider=github binding requires repository + issue_number "
+                    f"provider={provider} binding requires repository + issue_number "
                     "(task-tracking §2.1)")
             return EXIT_PASS, f"bound to issue #{issue_number}"
     elif provider == "devboard":
