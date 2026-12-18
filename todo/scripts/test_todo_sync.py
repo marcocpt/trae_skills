@@ -155,7 +155,8 @@ class FakeGitLab:
                     outer.next_iid += 1
                     issue = {"iid": iid, "title": body["title"], "description": body["description"],
                              "state": "opened",
-                             "web_url": f"http://gitlab.test/wangguodong/ylr008/-/issues/{iid}"}
+                             # 自建 GitLab 实际会返回内网域名 http://gitlab/...，脚本应改写为 web_base
+                             "web_url": f"http://gitlab/wangguodong/ylr008/-/issues/{iid}"}
                     outer.issues[iid] = issue
                     return self._send(issue, 201)
                 if path.startswith("/api/v4/projects/50/issues/") and path.endswith("/notes"):
@@ -214,6 +215,8 @@ class GitLabSyncTest(unittest.TestCase):
                 r1 = ts.sync(SAMPLE, ctx, state_file=sf, now="2026-12-18 20:00 UTC")
                 self.assertEqual(r1["action"], "created")
                 self.assertEqual(r1["issue_number"], 7)
+                # API 返回内网 http://gitlab/... 时必须归一化成仓库 web_base
+                self.assertEqual(r1["url"], "http://gitlab.test/wangguodong/ylr008/-/issues/7")
                 self.assertNotIn("test-token", json.dumps(r1))
                 # 幂等：同一输入再次同步 → unchanged，无新增写请求
                 writes = len(gl.writes)

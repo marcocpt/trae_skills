@@ -411,7 +411,9 @@ class GitLabProvider:
         for it in data if isinstance(data, list) else []:
             m = MARKER_RE.search(it.get("description") or "")
             if m and m.group(1) == wf and m.group(2) == tk:
-                out.append({"number": int(it["iid"]), "url": it.get("web_url") or self.issue_url(int(it["iid"])),
+                n = int(it["iid"])
+                # 不信任 API 返回的 web_url：自建 GitLab 可能返回内网域名 http://gitlab/...
+                out.append({"number": n, "url": self.issue_url(n),
                             "state": it.get("state"), "title": it.get("title")})
         return out
 
@@ -422,7 +424,7 @@ class GitLabProvider:
             payload["labels"] = ",".join(labels)
         data = http_json("POST", self._api(f"/projects/{pid}/issues"), self._headers(), payload)
         iid = int(data["iid"])
-        return {"number": iid, "url": data.get("web_url") or self.issue_url(iid), "state": data.get("state")}
+        return {"number": iid, "url": self.issue_url(iid), "state": data.get("state")}
 
     def add_comment(self, number: int, body: str) -> None:
         pid = self.project_id()
