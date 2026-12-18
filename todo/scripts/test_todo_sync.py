@@ -144,6 +144,11 @@ class FakeGitLab:
                 if path.startswith("/api/v4/projects/50/issues/") and path.endswith("/notes"):
                     iid = int(path.split("/")[-2])
                     return self._send(list(reversed(outer.notes.get(iid, []))))
+                if path.startswith("/api/v4/projects/50/issues/"):
+                    iid = int(path.rsplit("/", 1)[-1])
+                    if iid in outer.issues:
+                        return self._send(outer.issues[iid])
+                    return self._send({"message": "not found"}, 404)
                 self._send({"message": "not found"}, 404)
 
             def do_POST(self):  # noqa: N802
@@ -357,6 +362,72 @@ class DetectCliTest(unittest.TestCase):
         p = subprocess.run([sys.executable, str(MOD_PATH), "--help"],
                            capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, p.stderr)
+
+
+
+class ShowTodosTest(unittest.TestCase):
+    """bbb：输出当前分支对应的 ToDo 列表。"""
+
+    def test_parse_issue_todo_and_progress(self):
+        body = ts.render_issue_body(SAMPLE)
+        parsed = ts.parse_issue_todo(body)
+        self.assertIn("- [x] 代码与主机测试 — 8db53d3", parsed["todo"])
+        self.assertIn("- [ ] ChessDE 构建烧录", parsed["todo"])
+        self.assertTrue(parsed["confirm"])
+        c = ts.render_comment(SAMPLE, now="2026-12-18 20:00 UTC")
+        prog = ts.parse_progress_comment(c)
+        self.assertEqual(prog["time"], "2026-12-18 20:00 UTC")
+        self.assertIn("已完成", prog["sections"])
+        self.assertIn("进行中", prog["sections"])
+
+    def test_show_from_bound_issue(self):
+        with FakeGitLab() as gl, tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            subprocess.run(["git", "init", "-q", "-b", "feature/req-1363-pke", str(td)], check=True)
+            ctx = {"repo_path": str(td), "repo": "wangguodong/ylr008",
+                   "web_base": "http://gitlab.test/wangguodong/ylr008",
+                   "provider": "gitlab", "api_base": f"http://127.0.0.1:{gl.port}/api/v4"}
+            sf = td / "state.json"
+            p = ts.GitLabProvider(ctx, token="t")
+            orig = ts.make_provider
+            ts.make_provider = lambda c: p
+            try:
+                r = ts.sync(SAMPLE, ctx, state_file=sf, now="2026-12-18 20:00 UTC")
+                self.assertEqual(r["action"], "created")
+                out = ts.show_todos(ctx, state_file=sf)
+                self.assertIn("分支: feature/req-1363-pke", out)
+                self.assertIn("Issue #7 [opened]", out)
+                self.assertIn("[x] 代码与主机测试 — 8db53d3", out)
+                self.assertIn("[ ] ChessDE 构建烧录", out)
+                self.assertIn("需要人确认", out)
+                self.assertNotIn("test-token", out)
+            finally:
+                ts.make_provider = orig
+
+    def test_show_offline_falls_back_to_local_entry(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            subprocess.run(["git", "init", "-q", "-b", "feature/x", str(td)], check=True)
+            entry = td / "docs" / "agent-tasks" / "task-a" / "entry.md"
+            entry.parent.mkdir(parents=True)
+            entry.write_text("# 看板\n\n## 未完成 ToDo\n\n- [ ] 台架抓包\n- [x] 代码完成\n", encoding="utf-8")
+            ctx = {"repo_path": str(td), "repo": "wangguodong/ylr008",
+                   "web_base": "http://gitlab.test/wangguodong/ylr008",
+                   "provider": "gitlab", "api_base": ""}
+            out = ts.show_todos(ctx, state_file=td / "no-state.json", offline=True)
+            self.assertIn("分支: feature/x", out)
+            self.assertIn("本地任务看板", out)
+            self.assertIn("[ ] 台架抓包", out)
+            self.assertIn("[x] 代码完成", out)
+
+    def test_show_no_issue_no_entry(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            subprocess.run(["git", "init", "-q", "-b", "main", str(td)], check=True)
+            ctx = {"repo_path": str(td), "repo": "o/r", "web_base": "",
+                   "provider": "gitlab", "api_base": ""}
+            out = ts.show_todos(ctx, state_file=td / "none.json", offline=True)
+            self.assertIn("没有已绑定的 Issue", out)
 
 
 if __name__ == "__main__":

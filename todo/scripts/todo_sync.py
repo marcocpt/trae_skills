@@ -6,11 +6,13 @@
 子命令：
   detect  根据 git 远端仓库判断 provider/repo，输出 JSON（不联网）。
   sync    按输入 JSON 创建/更新/关闭 Issue，并把映射写入 git dir 状态文件。
+  show    输出当前分支（当前 worktree）对应的 ToDo 列表（读已绑定 Issue，离线回退本地 entry.md）。
 
 示例：
   python3 todo_sync.py detect --repo .
   python3 todo_sync.py sync --input todo.json --dry-run
   python3 todo_sync.py sync --input -            # 从 stdin 读 JSON
+  python3 todo_sync.py show --repo .
 
 输入 JSON（sync）字段见 references/sync-contract.md。token 只从环境变量或
 约定文件读取，绝不打印到输出/日志/异常信息中。
@@ -447,6 +449,24 @@ class GitLabProvider:
         http_json("PUT", self._api(f"/projects/{pid}/issues/{number}"),
                   self._headers(), {"state_event": "close"})
 
+    def get_issue_detail(self, number: int) -> dict[str, Any]:
+        pid = self.project_id()
+        data = http_json("GET", self._api(f"/projects/{pid}/issues/{number}"),
+                         self._headers())
+        q = urllib.parse.urlencode({"sort": "desc", "order_by": "created_at", "per_page": 50})
+        notes = http_json("GET", self._api(f"/projects/{pid}/issues/{number}/notes?{q}"),
+                          self._headers())
+        latest = None
+        for note in notes if isinstance(notes, list) else []:
+            body = note.get("body") or ""
+            if comment_hash(body):
+                latest = body
+                break
+        return {"number": int(data["iid"]), "url": self.issue_url(int(data["iid"])),
+                "title": data.get("title") or "", "state": data.get("state") or "",
+                "description": data.get("description") or "",
+                "latest_comment": latest}
+
 
 class GitHubProvider:
     def __init__(self, ctx: dict[str, Any], gh_cmd: str | None = None):
@@ -549,6 +569,26 @@ class GitHubProvider:
             self._rest("PATCH", f"/repos/{self.repo}/issues/{number}", {"state": "closed"})
             return
         self._run_gh("issue", "close", str(number), "--repo", self.repo)
+
+    def get_issue_detail(self, number: int) -> dict[str, Any]:
+        if self.token:
+            data = self._rest("GET", f"/repos/{self.repo}/issues/{number}")
+            comments = self._rest("GET", f"/repos/{self.repo}/issues/{number}/comments?per_page=50")
+            bodies = [c.get("body") or "" for c in comments] if isinstance(comments, list) else []
+        else:
+            raw = self._run_gh("issue", "view", str(number), "--repo", self.repo,
+                               "--json", "title,state,body,comments,url")
+            data = json.loads(raw or "{}")
+            bodies = [c.get("body") or "" for c in data.get("comments", [])]
+        latest = None
+        for body in reversed(bodies):
+            if comment_hash(body):
+                latest = body
+                break
+        return {"number": number, "url": self.issue_url(number),
+                "title": data.get("title") or "", "state": data.get("state") or "",
+                "description": data.get("body") or "",
+                "latest_comment": latest}
 
 
 def make_provider(ctx: dict[str, Any]):
@@ -664,6 +704,164 @@ def sync(data: dict[str, Any], ctx: dict[str, Any], *, dry_run: bool = False,
 
 
 # ---------------------------------------------------------------------------
+# 查看当前分支 ToDo（show / bbb）
+# ---------------------------------------------------------------------------
+
+def _md_section(md: str, heading: str) -> list[str]:
+    """取 markdown 中某个 `## heading` / `### heading` 下的非空行（到下一个标题为止）。"""
+    out: list[str] = []
+    inside = False
+    for line in (md or "").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            if inside:
+                break
+            if stripped.lstrip("#").strip().startswith(heading):
+                inside = True
+            continue
+        if inside and stripped:
+            out.append(stripped)
+    return out
+
+
+def _checklist(lines: list[str]) -> list[str]:
+    return [x for x in lines if x.startswith("- [") or x.startswith("* [")]
+
+
+def parse_issue_todo(description: str) -> dict[str, Any]:
+    """从 Issue 描述解析 ToDo / 需要人确认 / 延后执行 区块。"""
+    return {
+        "todo": _checklist(_md_section(description, "ToDo")),
+        "confirm": _checklist(_md_section(description, "需要人确认")),
+        "deferred": _md_section(description, "延后执行"),
+    }
+
+
+def parse_progress_comment(comment: str | None) -> dict[str, Any]:
+    """解析最新进度评论里的 已完成/进行中/阻塞/待确认/下一步。"""
+    if not comment:
+        return {}
+    ts = ""
+    m = re.search(r"^##\s*进度更新\s*(.+)$", comment, re.M)
+    if m:
+        ts = m.group(1).strip()
+    sections = {}
+    for name in ("已完成", "进行中", "阻塞", "待确认（需要人）", "下一步"):
+        items = _md_section(comment, name)
+        if items:
+            sections[name] = items
+    return {"time": ts, "sections": sections}
+
+
+def find_local_entry_todo(repo_path: str) -> list[dict[str, str]]:
+    """离线回退：扫描 docs/agent-tasks/*/entry.md 的 ToDo 复选框。"""
+    root = Path(repo_path) / "docs" / "agent-tasks"
+    out: list[dict[str, str]] = []
+    if not root.is_dir():
+        return out
+    for p in sorted(root.rglob("entry.md")):
+        text = p.read_text(encoding="utf-8", errors="replace")
+        items: list[str] = []
+        for heading in ("未完成 ToDo", "ToDo"):
+            items = _checklist(_md_section(text, heading))
+            if items:
+                break
+        if items:
+            out.append({"path": str(p), "items": items})
+    return out
+
+
+def render_show(ctx: dict[str, Any], branch: str,
+                records: list[dict[str, Any]], offline_note: str | None = None) -> str:
+    lines = [f"分支: {branch}", f"仓库: {ctx['repo']} ({ctx['provider']})", ""]
+    if offline_note:
+        lines += [f"（{offline_note}）", ""]
+    for rec in records:
+        if rec.get("error"):
+            lines += [f"Issue #{rec['number']} 读取失败: {rec['error']}", ""]
+            continue
+        lines.append(f"Issue #{rec['number']} [{rec.get('state')}] {rec.get('title')}")
+        lines.append(f"  {rec.get('url')}")
+        td = rec["parsed"]
+        if td["todo"]:
+            lines.append("  ToDo:")
+            lines += [f"    {x}" for x in td["todo"]]
+        if td["confirm"]:
+            lines.append("  需要人确认:")
+            lines += [f"    {x}" for x in td["confirm"]]
+        if td["deferred"]:
+            lines.append("  延后执行:")
+            lines += [f"    {x}" for x in td["deferred"]]
+        prog = rec.get("progress") or {}
+        if prog.get("sections"):
+            when = f" {prog['time']}" if prog.get("time") else ""
+            lines.append(f"  最新进度（{when.strip() or '无时间'}）:")
+            for name, items in prog["sections"].items():
+                lines.append(f"    {name}:")
+                lines += [f"      {x}" for x in items]
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def current_branch(repo_path: str) -> str:
+    """当前分支名；没有提交（HEAD 未解析）时退回 symbolic-ref。"""
+    try:
+        return git_output(repo_path, "rev-parse", "--abbrev-ref", "HEAD")
+    except TodoSyncError:
+        try:
+            return git_output(repo_path, "symbolic-ref", "--short", "HEAD")
+        except TodoSyncError:
+            return "(unknown)"
+
+
+def show_todos(ctx: dict[str, Any], *, state_file: Path | None = None,
+               offline: bool = False) -> str:
+    """输出当前分支对应的 ToDo 列表文本。"""
+    branch = current_branch(ctx["repo_path"])
+    sp = state_file or state_path(ctx["repo_path"])
+    state = load_state(sp)
+    entries = []
+    for key, rec in (state.get("issues") or {}).items():
+        if rec.get("provider") == ctx["provider"] and rec.get("repo") == ctx["repo"]:
+            entries.append((key, rec))
+    records: list[dict[str, Any]] = []
+    offline_note = None
+    if entries and not offline:
+        try:
+            provider = make_provider(ctx)
+        except TodoSyncError as exc:
+            provider = None
+            offline_note = f"无法访问远端: {exc}"
+        if provider is not None:
+            for _key, rec in entries:
+                n = int(rec["issue_number"])
+                try:
+                    detail = provider.get_issue_detail(n)
+                except TodoSyncError as exc:
+                    records.append({"number": n, "url": rec.get("url") or "",
+                                    "error": str(exc)})
+                    continue
+                detail["parsed"] = parse_issue_todo(detail.get("description") or "")
+                detail["progress"] = parse_progress_comment(detail.get("latest_comment"))
+                records.append(detail)
+    if not records:
+        # 没有绑定 Issue（或离线失败）：回退本地 entry.md
+        local = find_local_entry_todo(ctx["repo_path"])
+        lines = [f"分支: {branch}", f"仓库: {ctx['repo']} ({ctx['provider']})", ""]
+        if offline_note:
+            lines += [f"（{offline_note}；以下为本地任务看板）", ""]
+        if not local:
+            lines.append("当前分支没有已绑定的 Issue，也没找到 docs/agent-tasks/*/entry.md 的 ToDo。")
+            return "\n".join(lines) + "\n"
+        for item in local:
+            lines.append(f"本地任务看板: {item['path']}")
+            lines += [f"  {x}" for x in item["items"]]
+            lines.append("")
+        return "\n".join(lines).rstrip() + "\n"
+    return render_show(ctx, branch, records, offline_note)
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -698,6 +896,13 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--dry-run", action="store_true", help="只读检查，不写远端与状态")
     s.add_argument("--state-file", default=None, help="覆盖状态文件路径（测试用）")
 
+    sh = sub.add_parser("show", help="输出当前分支对应的 ToDo 列表")
+    sh.add_argument("--repo", default=".")
+    sh.add_argument("--remote", default="origin")
+    sh.add_argument("--provider", default=None, help="覆盖识别结果：gitlab|github")
+    sh.add_argument("--offline", action="store_true", help="不访问远端，只读本地 entry.md")
+    sh.add_argument("--state-file", default=None, help="覆盖状态文件路径（测试用）")
+
     args = ap.parse_args(argv)
     try:
         ctx = detect_context(args.repo, args.remote, args.provider)
@@ -706,6 +911,10 @@ def main(argv: list[str] | None = None) -> int:
                                        "web_base", "provider", "provider_inferred",
                                        "api_base", "token_available")}
             print(json.dumps(out, ensure_ascii=False, indent=2))
+            return 0
+        if args.cmd == "show":
+            sf = Path(args.state_file).expanduser().resolve() if args.state_file else None
+            print(show_todos(ctx, state_file=sf, offline=args.offline), end="")
             return 0
         data = _read_input(args.input)
         sf = Path(args.state_file).expanduser().resolve() if args.state_file else None

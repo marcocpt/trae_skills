@@ -133,6 +133,13 @@ URL 中的 `user:password@` 会被丢弃，不进入任何输出。
 
 统一放进 Issue 的 `## 需要人确认` 与评论的 `### 待确认（需要人）`，每项写：问题、建议选项、需要谁确认。不要为每个待确认项单独新建 Issue（避免刷屏）；只有“独立跟进且不修”的遗留项才按项目收尾纪律另建 Issue（遵守项目 AGENTS 的标签/标题规范）。
 
+**准入门槛（宁可空着）**：只收真正需要人拍板、不拍板就没法继续的事，例如需求口径冲突、方案取舍、范围/权限变化、验收标准有歧义。以下**不是**待确认项，不要放进来：
+- 用户已明确说延后执行、等条件具备再做的（构建、烧录、台架、频谱等）；
+- 未到时机的外部动作（分支任务还没完成就 push/建 MR/合入）；
+- 已有既定做法、按惯例执行的事，或回答显而易见的问题。
+
+这些写进 ToDo 列表或单独的“延后执行（已约定）”说明即可。`confirm` 为空时不渲染“需要人确认”区块。
+
 ## 7. 输出与错误
 
 - `sync` 成功输出 JSON：`{"action":"created|updated|unchanged|closed|would_create|would_update|would_close", "provider":..., "repo":..., "issue_number":..., "url":..., "workflow_id":..., "task_key":..., "bound_from":...}`。
@@ -155,3 +162,11 @@ GitHub 示例（远端 `git@github.com:owner/repo.git`，`gh` 已登录）：`de
 ## 版本记录
 
 - v0.1（2026-12-18）：初版；定义远端识别、凭据、输入 JSON、正文/评论模板、marker 幂等、GitLab/GitHub 执行与错误处理。
+
+## 8. 查看当前分支 ToDo（`bbb` / `show`）
+
+- 命令：`python3 scripts/todo_sync.py show --repo . [--offline]`
+- 只读：不写远端、不改状态文件。
+- 取数顺序：当前 worktree 的 `todo-sync-state.json` 中 provider/repo 匹配的记录 → 读取对应 Issue（描述里的 `## ToDo` / `## 需要人确认` / `## 延后执行` + 最新一条带 `todo-sync:update` marker 的评论里的进度区块）。
+- 回退：没有绑定 Issue、远端读取失败或 `--offline` 时，扫描 `docs/agent-tasks/*/entry.md` 的 `未完成 ToDo` / `ToDo` 复选框；都没有就明确输出“没有已绑定的 Issue，也没找到 entry.md 的 ToDo”。
+- 输出为纯文本：`分支 / 仓库(provider)` → 每个 Issue 的 `#号 [状态] 标题`、URL、复选框列表、最新进度；不输出 token。
