@@ -58,6 +58,22 @@ def _tone(t: np.ndarray, t0: float, dur: float, f_start: float, f_end: float,
     return v
 
 
+def _analog_sweep_fill(t: np.ndarray, v: np.ndarray, t0: float, f_start: float,
+                       f_end: float, steps: int, cycles_per_step: int,
+                       dc: float = -30.0, amp: float = 100.0, h2: float = 0.5) -> float:
+    """Fill v with a staircase-swept distorted sine (fundamental + 2nd harmonic)."""
+    p0, p1 = 1.0 / f_start, 1.0 / f_end
+    cur = t0
+    for s in range(steps):
+        p = p0 + (p1 - p0) * s / max(1, steps - 1)
+        for _ in range(cycles_per_step):
+            m = (t >= cur) & (t < cur + p)
+            ph = 2 * np.pi * (t[m] - cur) / p
+            v[m] = dc + amp * (np.sin(ph) + h2 * np.sin(2 * ph + 0.4))
+            cur += p
+    return cur - t0
+
+
 class TestVoltageConversion(unittest.TestCase):
     def test_load_capture_applies_offset_formula(self):
         with tempfile.TemporaryDirectory() as td:
@@ -196,6 +212,35 @@ class TestToneMeasurement(unittest.TestCase):
         self.assertAlmostEqual(res["period_mean_s"], period, delta=2e-4)
         self.assertAlmostEqual(res["frequency_hz"], 1.0 / period, delta=0.01)
         self.assertAlmostEqual(res["duty_mean"], on / period, delta=0.01)
+
+
+class TestAnalogTone(unittest.TestCase):
+    def test_analog_tone_sweep(self):
+        dt = 2e-6
+        t = np.arange(0, 0.7, dt)
+        v = np.full(len(t), -30.0)
+        dur = _analog_sweep_fill(t, v, 0.05, 800.0, 1600.0, 5, 16)
+        for k in (1, 2):
+            _analog_sweep_fill(t, v, 0.05 + k * dur, 800.0, 1600.0, 5, 16)
+        lo, hi, _ = A.detect_levels(v)
+        self.assertTrue(A.looks_analog_tone(v, lo, hi))
+        tone = A._measure_analog_tone(t, v)
+        self.assertEqual(tone["signal_kind"], "analog_tone")
+        self.assertAlmostEqual(tone["mean_v"], float(np.mean(v)), places=6)
+        self.assertAlmostEqual(tone["vpp_v"], float(np.ptp(v)), places=6)
+        self.assertEqual(tone["burst_count"], 1)
+        self.assertEqual(tone["sweep_bursts"], 3)
+        sw = tone["sweep_summary"]
+        self.assertAlmostEqual(sw["freq_start_hz"], 800.0, delta=40.0)
+        self.assertAlmostEqual(sw["freq_end_hz"], 1600.0, delta=80.0)
+        self.assertEqual(sw["step_count"], 5)
+        self.assertAlmostEqual(sw["sweep_duration_s"], dur, delta=0.012)
+
+    def test_digital_square_not_analog(self):
+        t = np.arange(100000) * XINC
+        v = _tone(t, 0.05, 0.2, 900, 1900, steps=5)
+        lo, hi, _ = A.detect_levels(v)
+        self.assertFalse(A.looks_analog_tone(v, lo, hi))
 
 
 class TestEndToEndAndDeterminism(unittest.TestCase):

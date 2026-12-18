@@ -12,6 +12,9 @@ Generic measurements (any two-level digital signal):
     sync gap detection, block/frame grouping, code word + hex
   * tone measurement: frequency, period, duty, active bursts; detects steady
     tones vs staircase frequency sweeps (chirps)
+  * analog tone measurement (non-bimodal waveform such as a boosted piezo
+    terminal): min/max/DC/RMS, Vpp, active bursts, autocorrelation-based
+    fundamental tracking, sweep/staircase detection robust to harmonics
 Role mapping defaults to CH1 = RF data (PWM code), CH2 = buzzer drive, but both
 channels pass through the generic digital analyzer.
 """
@@ -417,6 +420,227 @@ def _measure_pulse_train(t: np.ndarray, v: np.ndarray, lo: float, hi: float,
     }
 
 
+def _autocorr_f0(seg: np.ndarray, fs: float, fmin: float = 300.0,
+                 fmax: float = 3000.0) -> tuple[float | None, float]:
+    """Fundamental frequency from the autocorrelation peak in [1/fmax, 1/fmin].
+
+    Robust to strong harmonics (the autocorrelation repeats at the fundamental
+    period even when the 2nd harmonic dominates the spectrum)."""
+    seg = seg - seg.mean()
+    n = len(seg)
+    if n < 8:
+        return None, 0.0
+    nfft = 1 << int(np.ceil(np.log2(2 * n)))
+    spec = np.fft.rfft(seg, nfft)
+    ac = np.fft.irfft(spec * np.conj(spec), nfft)[:n]
+    if ac[0] <= 0:
+        return None, 0.0
+    ac = ac / ac[0]
+    lo = max(1, int(fs / fmax))
+    hi = min(n - 1, int(fs / fmin))
+    best_r, best_lag = 0.0, 0
+    for i in range(lo, hi):
+        if ac[i] > ac[i - 1] and ac[i] >= ac[i + 1] and ac[i] > best_r:
+            best_r, best_lag = float(ac[i]), i
+    if best_lag <= 0:
+        return None, 0.0
+    return fs / best_lag, best_r
+
+
+def _track_f0(t: np.ndarray, v: np.ndarray, pp_min: float,
+              win_s: float = 0.004, hop_s: float = 0.002) -> list[tuple[float, float, float, float]]:
+    """Sliding-window fundamental tracker: (t_center, f0_hz, strength, pp_v)."""
+    xinc = float(t[1] - t[0])
+    fs = 1.0 / xinc
+    win = max(16, int(round(win_s * fs)))
+    hop = max(1, int(round(hop_s * fs)))
+    rows = []
+    for s in range(0, len(v) - win + 1, hop):
+        seg = v[s:s + win]
+        pp = float(np.ptp(seg))
+        if pp < pp_min:
+            continue
+        f0, strength = _autocorr_f0(seg, fs)
+        if f0 is not None and strength >= 0.3:
+            rows.append((float(t[s] + (win / 2.0) * xinc), float(f0),
+                         float(strength), pp))
+    return rows
+
+
+def looks_analog_tone(v: np.ndarray, lo: float, hi: float) -> bool:
+    """True when the waveform is not a two-level digital signal.
+
+    For a square/two-level signal the medians of the lower/upper halves sit at
+    the rails, so the robust peak-to-peak is close to hi-lo (measured 1.10-1.13
+    with overshoot).  For a sine/triangle/peaky analog wave the half-medians
+    sit inside the swing, so the ratio is >= sqrt(2) (pure sine) or larger."""
+    if hi - lo <= 0:
+        return False
+    sample = v[:: max(1, len(v) // 50000)]
+    robust_pp = float(np.percentile(sample, 99.9) - np.percentile(sample, 0.1))
+    return robust_pp > 1.25 * (hi - lo)
+
+
+def _measure_analog_tone(t: np.ndarray, v: np.ndarray) -> dict:
+    """Measure an analog/AC tone: levels, active bursts, fundamental sweep.
+
+    Uses envelope (windowed Vpp) for activity and autocorrelation for the
+    fundamental, so harmonics and DC offset do not corrupt the measurement."""
+    xinc = float(t[1] - t[0])
+    fs = 1.0 / xinc
+    vmin = float(v.min())
+    vmax = float(v.max())
+    vmean = float(v.mean())
+    vpp = vmax - vmin
+    robust_pp = float(np.percentile(v, 99.9) - np.percentile(v, 0.1))
+    ac_rms = float(np.sqrt(np.mean((v - vmean) ** 2)))
+    rms = float(np.sqrt(np.mean(v * v)))
+
+    # Activity windows (2 ms, hop 1 ms)
+    win = max(16, int(round(0.002 * fs)))
+    hop = max(1, int(round(0.001 * fs)))
+    starts = np.arange(0, max(1, len(v) - win + 1), hop)
+    ppw = np.array([float(np.ptp(v[s:s + win])) for s in starts])
+    p95 = float(np.percentile(ppw, 95)) if len(ppw) else 0.0
+    idle = ppw[ppw < 0.1 * p95] if p95 > 0 else np.array([])
+    noise = float(np.median(idle)) if len(idle) >= 3 else 0.0
+    thr_pp = max(0.2 * p95, 4.0 * noise, 1e-9)
+    active = ppw > thr_pp
+
+    bursts_raw = []
+    i, nwin = 0, len(active)
+    while i < nwin:
+        if not active[i]:
+            i += 1
+            continue
+        j = i
+        while j + 1 < nwin and (active[j + 1]
+                                or (j + 2 < nwin and active[j + 2])
+                                or (j + 3 < nwin and active[j + 3])):
+            j += 1
+        bursts_raw.append((int(starts[i]), int(min(len(t) - 1, starts[j] + win - 1))))
+        i = j + 1
+
+    bursts = []
+    for ia, ib in bursts_raw:
+        pre_lo = max(0, ia - int(0.003 * fs))
+        pre_hi = max(pre_lo + 1, ia - int(0.0005 * fs))
+        baseline = float(np.median(v[pre_lo:pre_hi])) if pre_hi > pre_lo else vmean
+        amp_thr = 0.2 * robust_pp
+        s0, s1 = max(0, ia - int(0.001 * fs)), min(len(v), ia + int(0.003 * fs))
+        seg = np.abs(v[s0:s1] - baseline)
+        idx = np.flatnonzero(seg > amp_thr)
+        new_a = float(t[s0 + idx[0]]) if len(idx) else float(t[ia])
+        e0, e1 = max(0, ib - int(0.003 * fs)), min(len(v), ib + int(0.001 * fs) + 1)
+        seg2 = np.abs(v[e0:e1] - vmean)
+        idx2 = np.flatnonzero(seg2 > amp_thr)
+        new_b = float(t[e0 + idx2[-1]]) if len(idx2) else float(t[ib])
+        bursts.append({"start_t": new_a, "end_t": new_b,
+                       "duration_s": float(new_b - new_a), "type": "sweep"})
+
+    rows = _track_f0(t, v, pp_min=0.2 * robust_pp)
+    sweeps = []
+    for b in bursts:
+        seg_rows = [r for r in rows if b["start_t"] <= r[0] <= b["end_t"]]
+        if len(seg_rows) < 3:
+            b["type"] = "steady"
+            continue
+        splits = [0]
+        for k in range(1, len(seg_rows)):
+            p_prev = 1.0 / seg_rows[k - 1][1]
+            p_cur = 1.0 / seg_rows[k][1]
+            if p_cur > 1.15 * p_prev:
+                splits.append(k)
+        splits.append(len(seg_rows))
+        bounds_t = [b["start_t"]]
+        for sp in splits[1:-1]:
+            bounds_t.append(0.5 * (seg_rows[sp - 1][0] + seg_rows[sp][0]))
+        bounds_t.append(b["end_t"])
+        for a, c in zip(splits[:-1], splits[1:]):
+            rs = seg_rows[a:c]
+            if len(rs) < 2:
+                continue
+            plateaus: list[list[float]] = []
+            cur = [rs[0][1]]
+            for r in rs[1:]:
+                if abs(r[1] - float(np.mean(cur))) / float(np.mean(cur)) < 0.015:
+                    cur.append(r[1])
+                else:
+                    plateaus.append(cur)
+                    cur = [r[1]]
+            plateaus.append(cur)
+            good = [p for p in plateaus if len(p) >= 2]
+            steps = []
+            for p in good:
+                f = float(np.mean(p))
+                steps.append({"freq_hz": f, "period_s": 1.0 / f,
+                              "cycles": int(round(len(p) * 0.002 * f))})
+            ia_s = splits.index(a)
+            ic_s = splits.index(c)
+            dur = float(bounds_t[ic_s] - bounds_t[ia_s])
+            mean_f = float(np.mean([r[1] for r in rs]))
+            sweeps.append({
+                "start_t": float(bounds_t[ia_s]),
+                "end_t": float(bounds_t[ic_s]),
+                "duration_s": dur,
+                "freq_first_hz": steps[0]["freq_hz"] if steps else float(rs[0][1]),
+                "freq_last_hz": steps[-1]["freq_hz"] if steps else float(rs[-1][1]),
+                "freq_mean_hz": mean_f,
+                "cycles": int(round(dur * mean_f)),
+                "steps": steps,
+                "step_count": len(steps),
+            })
+
+    max_dur = max([x["duration_s"] for x in sweeps] or [0.0])
+    full = [s for s in sweeps if s["duration_s"] >= 0.75 * max_dur] if max_dur > 0 else []
+    summary = {
+        "sweep_duration_s": float(np.mean([s["duration_s"] for s in full])) if full else None,
+        "sweep_cycles": int(round(np.mean([s["cycles"] for s in full]))) if full else None,
+        "freq_start_hz": float(np.mean([s["freq_first_hz"] for s in full])) if full else None,
+        "freq_end_hz": float(np.mean([s["freq_last_hz"] for s in full])) if full else None,
+        "step_count": int(round(np.mean([s["step_count"] for s in full]))) if full else None,
+        "step_cycles": int(round(np.mean([st["cycles"] for s in full for st in s["steps"]]))) if full else None,
+        "step_hz": None,
+    }
+    if full:
+        diffs = [float(d) for s in full for d in np.diff([st["freq_hz"] for st in s["steps"]])
+                 if abs(d) > 1.0]
+        summary["step_hz"] = float(np.mean(diffs)) if diffs else None
+
+    all_f = [r[1] for r in rows]
+    return {
+        "switching": True,
+        "signal_kind": "analog_tone",
+        "levels": {
+            "min_v": vmin, "max_v": vmax, "mean_v": vmean,
+            "vpp_v": vpp, "robust_vpp_v": robust_pp,
+            "rms_v": rms, "ac_rms_v": ac_rms,
+        },
+        "low_v": vmin,
+        "high_v": vmax,
+        "vpp_v": vpp,
+        "mean_v": vmean,
+        "dc_v": vmean,
+        "robust_vpp_v": robust_pp,
+        "rms_v": rms,
+        "ac_rms_v": ac_rms,
+        "crest_factor": (vpp / 2.0) / ac_rms if ac_rms > 0 else None,
+        "bursts": bursts,
+        "burst_count": len(bursts),
+        "total_active_s": float(sum(b["duration_s"] for b in bursts)),
+        "steady_bursts": sum(1 for b in bursts if b.get("type") == "steady"),
+        "sweep_bursts": len(sweeps),
+        "sweeps": sweeps,
+        "sweep_summary": summary,
+        "frequency_hz": None,
+        "freq_min_hz": float(min(all_f)) if all_f else None,
+        "freq_max_hz": float(max(all_f)) if all_f else None,
+        "freq_median_hz": float(np.median(all_f)) if all_f else None,
+        "profile_window_s": 0.004,
+        "profile_hop_s": 0.002,
+    }
+
+
 def measure_tone(t: np.ndarray, v: np.ndarray, thresh: float) -> dict:
     """Measure a digital tone: bursts, frequency/duty, steady vs sweep.
     Slow on/off trains (period > 50 ms, e.g. LED blink) are measured as
@@ -693,6 +917,53 @@ def plot_led_blink(waves: dict, tone: dict, out: Path, ch: int = 2) -> None:
     plt.close(fig)
 
 
+def plot_analog_tone(waves: dict, tone: dict, out: Path, ch: int = 2) -> None:
+    """Zoom on an analog/AC tone (e.g. boosted piezo terminal) with Vpp/DC notes."""
+    w = waves[ch]
+    bursts = tone.get("bursts", [])
+    if not bursts:
+        return
+    b0 = bursts[0]
+    span = 0.004
+    t_center = b0["start_t"] + min(0.05, max(span, 0.25 * b0["duration_s"]))
+    m = (w["t"] >= t_center - span / 2) & (w["t"] <= t_center + span / 2)
+    fig, ax = plt.subplots(figsize=(11, 3.2))
+    ax.plot(w["t"][m] * 1e3, w["v"][m], color="#0f7f99", lw=1.2)
+    ax.set_xlabel("time (ms)  [relative to scope trigger marker]")
+    ax.set_ylabel(f"CH{ch} (V)")
+    ax.set_title(f"CH{ch} analog tone zoom: Vpp {tone['vpp_v']:.1f} V "
+                 f"(DC {tone['mean_v']:.1f} V, RMS {tone['ac_rms_v']:.1f} V), "
+                 f"fundamental {tone.get('freq_min_hz') or 0:.0f}-{tone.get('freq_max_hz') or 0:.0f} Hz")
+    fig.tight_layout()
+    fig.savefig(out / "fig04_ch2_buzzer_zoom.png")
+    plt.close(fig)
+
+
+def plot_analog_freq_profile(waves: dict, tone: dict, out: Path, ch: int = 2) -> None:
+    """Fundamental frequency vs time for an analog tone (autocorrelation tracker)."""
+    w = waves[ch]
+    pp_min = 0.2 * (tone.get("robust_vpp_v") or tone.get("vpp_v") or 1.0)
+    rows = _track_f0(w["t"], w["v"], pp_min=pp_min)
+    if len(rows) < 3:
+        return
+    ts = np.array([r[0] for r in rows])
+    fs = np.array([r[1] for r in rows])
+    fig, ax = plt.subplots(figsize=(11, 3.0))
+    ax.plot(ts, fs, ".", ms=2.0, color="#0f7f99")
+    for s in tone.get("sweeps", []):
+        ax.axvline(s["start_t"], color="gray", lw=0.5, ls="--", alpha=0.6)
+    sw = tone.get("sweep_summary") or {}
+    ax.set_xlabel("time (s)  [relative to scope trigger marker]")
+    ax.set_ylabel(f"CH{ch} fundamental frequency (Hz)")
+    ax.set_title(f"CH{ch} analog tone: fundamental vs time ({tone.get('sweep_bursts', 0)} sweeps, "
+                 f"{sw.get('freq_start_hz') or 0:.0f}->{sw.get('freq_end_hz') or 0:.0f} Hz, "
+                 f"{(sw.get('sweep_duration_s') or 0) * 1e3:.1f} ms/sweep, "
+                 f"{sw.get('step_count') or 0} steps)")
+    fig.tight_layout()
+    fig.savefig(out / "fig07_ch2_freq_profile.png")
+    plt.close(fig)
+
+
 def plot_frame_structure(rf: dict, out: Path) -> None:
     """Clean timing diagram of one frame: blocks + sync + bits."""
     frames = rf.get("frames", [])
@@ -795,9 +1066,13 @@ def analyze(data_dir: Path, out_dir: Path, rf_ch: int = 1, buz_ch: int = 2,
         lo, hi, thr = detect_levels(w["v"])
         if buz_thresh is not None:
             thr = buz_thresh
-        tone = measure_tone(w["t"], w["v"], thr)
-        tone["threshold_v"] = thr
-        role = "led_drive" if tone.get("signal_kind") == "pulse_train" else "buzzer_drive"
+        if looks_analog_tone(w["v"], lo, hi):
+            tone = _measure_analog_tone(w["t"], w["v"])
+            role = "buzzer_drive"
+        else:
+            tone = measure_tone(w["t"], w["v"], thr)
+            tone["threshold_v"] = thr
+            role = "led_drive" if tone.get("signal_kind") == "pulse_train" else "buzzer_drive"
         result["channels"][str(buz_ch)] = {"role": role, "tone": tone}
 
     rf_res = result["channels"].get(str(rf_ch), {}).get("pwm_decode", {})
@@ -813,6 +1088,9 @@ def analyze(data_dir: Path, out_dir: Path, rf_ch: int = 1, buz_ch: int = 2,
         plot_frame_structure(rf_res, fig_dir)
     if buz_res.get("switching") and buz_res.get("signal_kind") == "pulse_train":
         plot_led_blink(waves, buz_res, fig_dir, ch=buz_ch)
+    elif buz_res.get("signal_kind") == "analog_tone":
+        plot_analog_tone(waves, buz_res, fig_dir, ch=buz_ch)
+        plot_analog_freq_profile(waves, buz_res, fig_dir, ch=buz_ch)
     elif buz_res.get("switching"):
         bursts = buz_res["bursts"]
         b0 = next((b for b in bursts if b.get("type") == "steady"),
@@ -864,6 +1142,9 @@ def main(argv: list[str] | None = None) -> int:
             "sweep_bursts": bz.get("sweep_bursts", 0),
             "steady_freq_hz": round(bz.get("frequency_hz") or 0, 1),
             "steady_duty_pct": round((bz.get("duty_mean") or 0) * 100, 1),
+            "dc_v": round(bz.get("mean_v") or 0, 2),
+            "freq_min_hz": round(bz.get("freq_min_hz") or 0, 1),
+            "freq_max_hz": round(bz.get("freq_max_hz") or 0, 1),
             "pulse_train": {
                 "pulses": bz.get("pulse_count", 0),
                 "on_ms": round((bz.get("on_mean_s") or 0) * 1e3, 3),

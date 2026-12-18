@@ -24,7 +24,7 @@ description: Use when 需要用示波器采集并留存波形数据、或把示�
    ```bash
    python3 scripts/analyze_waveforms.py --data <case>/data
    ```
-   生成 `analysis.json` 与 `figures/`：电平/底噪、迟滞边沿、脉宽聚类、PWM/1-wire 解码、音调/扫频/占空比、慢脉冲串（周期 > 50 ms，如 LED 闪烁：on/off、周期、频率、占空比）、中间电平区间、事件时间轴。角色默认 CH1=RF、CH2=蜂鸣器/LED，可用 `--rf-ch/--buzzer-ch/--rf-thresh/--buzzer-thresh` 调整。同一 case 多次采集（如 `data-led/`）用 `--out <主题>/` 输出到独立目录，避免覆盖。
+   生成 `analysis.json` 与 `figures/`：电平/底噪、迟滞边沿、脉宽聚类、PWM/1-wire 解码、音调/扫频/占空比、慢脉冲串（周期 > 50 ms，如 LED 闪烁：on/off、周期、频率、占空比）、非两电平模拟音调（如蜂鸣器端高压波形：DC/RMS/Vpp、自相关基频跟踪、扫频/台阶）、中间电平区间、事件时间轴。角色默认 CH1=RF、CH2=蜂鸣器/LED，可用 `--rf-ch/--buzzer-ch/--rf-thresh/--buzzer-thresh` 调整。同一 case 多次采集（如 `data-led/`）用 `--out <主题>/` 输出到独立目录，避免覆盖。
 4. **核对与补测**：关键数字与波形图、示波器截图对照；检查采样率是否够、边沿量化、探头衰减、是否有记录窗口外的未覆盖事件、异常平台是否延伸到记录终点。测不准或窗口不够的写【待确认】，不写成结论。
 5. **报告与留存**：按 [templates/report_template.md](templates/report_template.md) 写 `report.md`；更新 `docs/sample-analysis/README.md` 索引。追加通道（如 LED）时不改动原 `data/` 已有文件，新增对应通道文件与图表，报告升 MINOR 版本。
 
