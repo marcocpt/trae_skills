@@ -378,9 +378,26 @@ class GitLabProvider:
 
     def project_id(self) -> int:
         if self._pid is None:
+            env_pid = os.environ.get("TODO_SYNC_GITLAB_PROJECT_ID", "").strip()
+            if env_pid.isdigit():
+                self._pid = int(env_pid)
+                return self._pid
             enc = urllib.parse.quote(self.repo_path, safe="")
-            data = http_json("GET", self._api(f"/projects/{enc}"), self._headers())
-            self._pid = int(data["id"])
+            try:
+                data = http_json("GET", self._api(f"/projects/{enc}"), self._headers())
+                self._pid = int(data["id"])
+            except TodoSyncError:
+                # 部分自建 GitLab 对 URL 编码的 group/project 路径返回 500，
+                # 退回按项目名搜索并精确匹配 path_with_namespace。
+                name = self.repo_path.rsplit("/", 1)[-1]
+                q = urllib.parse.urlencode({"search": name, "simple": "true", "per_page": 100})
+                items = http_json("GET", self._api(f"/projects?{q}"), self._headers())
+                for it in items if isinstance(items, list) else []:
+                    if it.get("path_with_namespace") == self.repo_path:
+                        self._pid = int(it["id"])
+                        break
+                if self._pid is None:
+                    raise TodoSyncError(f"无法定位 GitLab 项目 {self.repo_path}（可用 TODO_SYNC_GITLAB_PROJECT_ID 指定）")
         return self._pid
 
     def issue_url(self, number: int) -> str:

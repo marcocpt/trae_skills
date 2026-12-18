@@ -135,7 +135,10 @@ class FakeGitLab:
             def do_GET(self):  # noqa: N802
                 path = self.path.split("?", 1)[0]
                 if path == "/api/v4/projects/wangguodong%2Fylr008":
-                    return self._send({"id": 50})
+                    # 模拟部分自建 GitLab：URL 编码的项目路径返回 500，走搜索回退
+                    return self._send({"message": "500 Internal Server Error"}, 500)
+                if path == "/api/v4/projects":
+                    return self._send([{"id": 50, "path_with_namespace": "wangguodong/ylr008"}])
                 if path == "/api/v4/projects/50/issues":
                     return self._send(list(outer.issues.values()))
                 if path.startswith("/api/v4/projects/50/issues/") and path.endswith("/notes"):
