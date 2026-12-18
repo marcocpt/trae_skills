@@ -25,6 +25,8 @@
 | 自己的日志被别的任务清空或内容对不上 | 多个任务共用同一个 `--log` 路径，执行前会清空 | 同一工程并行时用 `--log-mode unique` 各自留证据；`exact` 模式已把上一份留档为 `<日志>.<job>.prev` |
 | `status` 显示 `stale=1` | 持有者进程崩溃，`holder` 记录残留；flock 已由内核释放 | 直接重试即可，锁会在毫秒级拿到；不要手工删 `~/.pemb` 下的锁文件 |
 | 临时批处理 `pemb_exec.bat` 被另一个任务覆盖 | 旧版本用固定文件名 | 现已按任务命名为 `pemb_exec_<job>.bat`；若日志里仍出现固定名，说明调用的是旧版 `guest-run` |
+| ChessDE 里「Make」没有源码改动时不烧录，改一行代码才会烧 | 后置命令（`project.postbuild`）只在链接真的重新产出目标时执行；无改动时链接被跳过，postbuild 不跑。前置命令（`project.prebuild`）则每次 Make 都跑，连纯依赖检查也跑（实测：`chessmk -q` 也会改写 `builddate.h`） | 在前置命令里删掉目标 ELF（`del "<TARGETDIR>\<TARGET>"`），依赖检查必须重新链接，postbuild 随之每次都执行。实测删除后日志出现 `Linking "Debug/YLR008.elf"`，且不会触发全量重编 |
+| 用 `chessmk` 在命令行编译 ChessDE 工程报 `License check out failed (nowait)` / `FlexNet Licensing error:-1,234`，或 `Error Code: 501`（数字签名/证书） | `noodle`、`darts`、`bridge` 在非 IDE 进程里取不到许可证；IDE 侧另有授权来源 | 命令行只能做**只读查询**（`chessmk -T -q -C <cfg> <工程>.prx` 列依赖、验证增量判断），编译与链接必须走 ChessDE 图形界面，不要据此判断工程坏了 |
 
 ## 判定顺序
 

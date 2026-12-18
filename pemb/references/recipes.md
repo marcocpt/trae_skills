@@ -8,7 +8,7 @@
 |---|---|---|
 | IAR EWARM | `IarBuild.exe <工程.ewp> -build <配置>` | 必须先用 `pushd` 把 UNC 共享映射成盘符，并把**盘符路径的工程文件**传给 `IarBuild.exe`；预构建命令依赖的 Python 需在 PATH 中 |
 | Keil MDK | `UV4.exe -b <工程.uvproj> -o <日志>` | 待验证；日志编码与返回值语义需单独确认 |
-| ChessDE | 命令行入口待确认 | 虚拟机内装有 `ChessDE P-2019.09a`，先查其构建参数 |
+| ChessDE | `chessmk -C <配置> <工程>.prx`（只读查询：加 `-T -q`） | 虚拟机内装有 `ChessDE P-2019.09a`（`C:\Synopsys\ipp-mrk3-e\P-2019.09a\win64`）。命令行能查依赖与增量判断，但**编译/链接取不到许可证**，正式构建走图形界面，见 gotchas |
 | GCC / Make | `make -C <目录> <目标>` | 待补；注意交叉编译器路径与 Windows 侧 shell 选择 |
 
 选型依据：工程目录里的工程文件后缀（`.ewp`、`.uvproj`、`.prx`、`Makefile`）优先于用户口头描述。同一工程存在多个工具链文件时先问用户。
@@ -35,6 +35,7 @@
 | ST-Link | `STM32_Programmer_CLI` | 待补；注意连接模式与擦除范围 |
 | CMSIS-DAP | pyOCD | 待补 |
 | 串口 bootloader | 项目里 `python/ylSerial.py` 是现成线索 | 待补；注意串口占用与波特率 |
+| MRK3Link（OM6718 仿真盒） | `MRK3Link.exe <命令文件>` | 命令文件里写 `erase` / `download EROM,<hex>` / `protect` / `q`。ChessDE 工程用 `python/load_hexfiles_zjh.bat` 封装，命令文件为同目录 `load_hexfiles_zjh.txt`（其中 hex 路径写死为 `..\Debug\`，切到 Release 配置时会烧到 Debug 的旧镜像） |
 
 ### 当前已实现：J-Link
 
