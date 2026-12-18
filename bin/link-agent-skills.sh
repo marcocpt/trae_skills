@@ -106,6 +106,8 @@ TARGETS=(
   "$HOME/.copilot/skills"            # GitHub Copilot CLI
   "$HOME/.trae/skills"               # Trae CLI
   "$HOME/.trae-cn/skills"            # Trae CN
+  "$HOME/.qoder-cn/skills"           # Qoder CN IDE
+  "$HOME/.reasonix/skills"           # Reasonix
   "$HOME/.grok/skills"               # Grok CLI
   "$HOME/.openclaw-autoclaw/skills"  # AutoClaw / OpenClaw
   "$HOME/.codebuddy/skills"          # CodeBuddy
