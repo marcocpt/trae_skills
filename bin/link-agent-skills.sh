@@ -101,6 +101,9 @@ TARGETS=(
   "$HOME/.agents/skills"             # 通用 agents 目录
   "$HOME/.claude/skills"             # Claude Code
   "$HOME/.cursor/skills"             # Cursor
+  "$HOME/.gemini/skills"             # Gemini CLI / Antigravity CLI (agy)
+  "$HOME/.gemini/config/skills"      # Antigravity App / IDE
+  "$HOME/.copilot/skills"            # GitHub Copilot CLI
   "$HOME/.trae/skills"               # Trae CLI
   "$HOME/.trae-cn/skills"            # Trae CN
   "$HOME/.grok/skills"               # Grok CLI

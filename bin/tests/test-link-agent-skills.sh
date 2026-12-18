@@ -3,7 +3,9 @@
 # 全部在临时 HOME 中运行，不接触真实用户目录。
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+# /bin/pwd -P 才会规范化大小写（与 link-agent-skills.sh 一致），
+# 否则在大小写不敏感的文件系统上从 work/agent 进入会得到 agent 而非 AGENT
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && /bin/pwd -P)"
 SCRIPT="$ROOT/bin/link-agent-skills.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
