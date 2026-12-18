@@ -753,10 +753,19 @@ def parse_progress_comment(comment: str | None) -> dict[str, Any]:
     return {"time": ts, "sections": sections}
 
 
-def find_local_entry_todo(repo_path: str) -> list[dict[str, str]]:
-    """离线回退：扫描 docs/agent-tasks/*/entry.md 的 ToDo 复选框。"""
+ISSUE_URL_RE = re.compile(r"https?://[^\s)\]>]+?/(?:-/)?issues/(\d+)")
+WORKFLOW_RE = re.compile(r"workflow_id\s*[=:]\s*`?([\w.\-]+)`?")
+TASK_KEY_RE = re.compile(r"task_key\s*[=:]\s*`?([\w.\-]+)`?")
+
+
+def find_local_entry_todo(repo_path: str) -> list[dict[str, Any]]:
+    """离线回退：扫描 docs/agent-tasks/*/entry.md 的 ToDo 复选框。
+
+    同时解析 entry.md 里记录的 Issue 链接（跨机器/新 clone 没有本地
+    todo-sync-state.json 时，仍能靠它找到远端 Issue）与 workflow_id/task_key。
+    """
     root = Path(repo_path) / "docs" / "agent-tasks"
-    out: list[dict[str, str]] = []
+    out: list[dict[str, Any]] = []
     if not root.is_dir():
         return out
     for p in sorted(root.rglob("entry.md")):
@@ -766,8 +775,17 @@ def find_local_entry_todo(repo_path: str) -> list[dict[str, str]]:
             items = _checklist(_md_section(text, heading))
             if items:
                 break
-        if items:
-            out.append({"path": str(p), "items": items})
+        m = ISSUE_URL_RE.search(text)
+        wm = WORKFLOW_RE.search(text)
+        tm = TASK_KEY_RE.search(text)
+        if items or m:
+            out.append({
+                "path": str(p),
+                "items": items,
+                "issue_number": int(m.group(1)) if m else None,
+                "workflow_id": wm.group(1) if wm else None,
+                "task_key": tm.group(1) if tm else None,
+            })
     return out
 
 
@@ -816,7 +834,11 @@ def current_branch(repo_path: str) -> str:
 
 def show_todos(ctx: dict[str, Any], *, state_file: Path | None = None,
                offline: bool = False) -> str:
-    """输出当前分支对应的 ToDo 列表文本。"""
+    """输出当前分支对应的 ToDo 列表文本。
+
+    取数顺序：本 worktree 的 todo-sync-state.json 绑定记录 → entry.md 里记录的
+    Issue 链接（换机器/新 clone 时用）→ 本地 entry.md 复选框。
+    """
     branch = current_branch(ctx["repo_path"])
     sp = state_file or state_path(ctx["repo_path"])
     state = load_state(sp)
@@ -824,29 +846,41 @@ def show_todos(ctx: dict[str, Any], *, state_file: Path | None = None,
     for key, rec in (state.get("issues") or {}).items():
         if rec.get("provider") == ctx["provider"] and rec.get("repo") == ctx["repo"]:
             entries.append((key, rec))
+    local = find_local_entry_todo(ctx["repo_path"])
     records: list[dict[str, Any]] = []
-    offline_note = None
-    if entries and not offline:
+    offline_note: str | None = None
+    provider = None
+    if not offline:
         try:
             provider = make_provider(ctx)
         except TodoSyncError as exc:
-            provider = None
             offline_note = f"无法访问远端: {exc}"
-        if provider is not None:
-            for _key, rec in entries:
-                n = int(rec["issue_number"])
-                try:
-                    detail = provider.get_issue_detail(n)
-                except TodoSyncError as exc:
-                    records.append({"number": n, "url": rec.get("url") or "",
-                                    "error": str(exc)})
-                    continue
-                detail["parsed"] = parse_issue_todo(detail.get("description") or "")
-                detail["progress"] = parse_progress_comment(detail.get("latest_comment"))
-                records.append(detail)
+
+    def _add_detail(number: int) -> None:
+        detail = provider.get_issue_detail(number)  # type: ignore[union-attr]
+        detail["parsed"] = parse_issue_todo(detail.get("description") or "")
+        detail["progress"] = parse_progress_comment(detail.get("latest_comment"))
+        records.append(detail)
+
+    if entries and provider is not None:
+        for _key, rec in entries:
+            n = int(rec["issue_number"])
+            try:
+                _add_detail(n)
+            except TodoSyncError as exc:
+                records.append({"number": n, "url": rec.get("url") or "",
+                                "error": str(exc)})
+    if not records and provider is not None:
+        # 没有本地状态（例如换了一台电脑）：用 entry.md 里的 Issue 链接
+        for item in local:
+            n = item.get("issue_number")
+            if not n:
+                continue
+            try:
+                _add_detail(int(n))
+            except TodoSyncError as exc:
+                offline_note = f"读取 entry.md 链接的 Issue #{n} 失败: {exc}"
     if not records:
-        # 没有绑定 Issue（或离线失败）：回退本地 entry.md
-        local = find_local_entry_todo(ctx["repo_path"])
         lines = [f"分支: {branch}", f"仓库: {ctx['repo']} ({ctx['provider']})", ""]
         if offline_note:
             lines += [f"（{offline_note}；以下为本地任务看板）", ""]

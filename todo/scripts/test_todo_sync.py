@@ -404,6 +404,32 @@ class ShowTodosTest(unittest.TestCase):
             finally:
                 ts.make_provider = orig
 
+    def test_show_without_state_uses_entry_issue_link(self):
+        """换机器/新 clone 没有 todo-sync-state.json 时，靠 entry.md 的 Issue 链接取 ToDo。"""
+        with FakeGitLab() as gl, tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            subprocess.run(["git", "init", "-q", "-b", "feature/req-1363-pke", str(td)], check=True)
+            ctx = {"repo_path": str(td), "repo": "wangguodong/ylr008",
+                   "web_base": "http://gitlab.test/wangguodong/ylr008",
+                   "provider": "gitlab", "api_base": f"http://127.0.0.1:{gl.port}/api/v4"}
+            p = ts.GitLabProvider(ctx, token="t")
+            orig = ts.make_provider
+            ts.make_provider = lambda c: p
+            try:
+                ts.sync(SAMPLE, ctx, state_file=td / "state.json", now="2026-12-18 20:00 UTC")
+                entry = td / "docs" / "agent-tasks" / "req-1363-pke" / "entry.md"
+                entry.parent.mkdir(parents=True)
+                entry.write_text(
+                    "# 看板\n- 任务跟踪 Issue：[#7](http://gitlab.test/wangguodong/ylr008/-/issues/7)"
+                    "（workflow_id=`wf-1363-pke` / task_key=`phase2`）\n",
+                    encoding="utf-8")
+                out = ts.show_todos(ctx, state_file=td / "absent-state.json")
+                self.assertIn("Issue #7 [opened]", out)
+                self.assertIn("[x] 代码与主机测试", out)
+                self.assertNotIn("test-token", out)
+            finally:
+                ts.make_provider = orig
+
     def test_show_offline_falls_back_to_local_entry(self):
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)

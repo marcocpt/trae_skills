@@ -168,5 +168,5 @@ GitHub 示例（远端 `git@github.com:owner/repo.git`，`gh` 已登录）：`de
 - 命令：`python3 scripts/todo_sync.py show --repo . [--offline]`
 - 只读：不写远端、不改状态文件。
 - 取数顺序：当前 worktree 的 `todo-sync-state.json` 中 provider/repo 匹配的记录 → 读取对应 Issue（描述里的 `## ToDo` / `## 需要人确认` / `## 延后执行` + 最新一条带 `todo-sync:update` marker 的评论里的进度区块）。
-- 回退：没有绑定 Issue、远端读取失败或 `--offline` 时，扫描 `docs/agent-tasks/*/entry.md` 的 `未完成 ToDo` / `ToDo` 复选框；都没有就明确输出“没有已绑定的 Issue，也没找到 entry.md 的 ToDo”。
+- 回退：没有本地状态文件（换机器/新 clone）时，用 `docs/agent-tasks/*/entry.md` 里记录的 Issue 链接（`.../-/issues/<n>` 或 `.../issues/<n>`）去远端取；仍取不到或 `--offline` 时，扫描 `entry.md` 的 `未完成 ToDo` / `ToDo` 复选框；都没有就明确输出“没有已绑定的 Issue，也没找到 entry.md 的 ToDo”。
 - 输出为纯文本：`分支 / 仓库(provider)` → 每个 Issue 的 `#号 [状态] 标题`、URL、复选框列表、最新进度；不输出 token。

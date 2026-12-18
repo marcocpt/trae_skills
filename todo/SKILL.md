@@ -40,14 +40,14 @@ description: 用户发送 aaa（或说“同步待办/整理 ToDo/更新 issue/�
    python3 scripts/todo_sync.py show --repo .
    ```
 2. 脚本按当前分支所在 worktree 的 `todo-sync-state.json` 找到绑定的 Issue，输出：分支、Issue 号/状态/标题/链接、`## ToDo` 复选框、`## 需要人确认`、`## 延后执行`、最新进度评论（已完成/进行中/阻塞/待确认/下一步）。
-3. 没有绑定 Issue、或远端读不到时，自动回退读 `docs/agent-tasks/*/entry.md` 的 ToDo 复选框；加 `--offline` 强制只读本地。
+3. 没有本地状态（如换了电脑/新 clone）时，自动读 `docs/agent-tasks/*/entry.md` 里记录的 Issue 链接去远端取；再读不到才回退到 `entry.md` 的 ToDo 复选框；加 `--offline` 强制只读本地。
 4. 把输出直接回复给用户（可原样贴出）；不要顺手去建 Issue 或追加评论——那是 `aaa` 的事。
 
 ## 输入 JSON 要点
 
 - 必填：`workflow_id`、`task_key`（默认 `default`）、`title`（新建时必填）。
 - 常用：`goal`、`scope`、`todo`（`text/done/evidence`）、`done`、`doing`、`blocked`、`confirm`（`question/options/needs`）、`next`、`evidence`、`branch`、`short_sha`、`location`、`labels`、`links`、`issue_number`、`action`（`auto|create|update|close`）。
-- 完整字段、模板与各 provider 细节见 [references/sync-contract.md](references/sync-contract.md)。
+- 完整字段、模板与各 provider 细节见 [references/sync-contract.md](references/sync-contract.md)；移植到其他仓库/其他电脑见 [references/porting.md](references/porting.md)。
 
 ## 红线
 
